@@ -1,7 +1,7 @@
 /* 원드라이브 연결 (읽기 + 쓰기). 명단 엑셀을 받아서 고친 뒤 다시 올립니다. */
 (function () {
   'use strict';
-  var CFG = window.CH_CONFIG, AUTH = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/', GRAPH = 'https://graph.microsoft.com/v1.0';
+  var CFG = window.CH_CONFIG, AUTH = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/', NAS = !!CFG.NAS, GRAPH = NAS ? 'api/graph' : 'https://graph.microsoft.com/v1.0';   // 나스 버전은 나스가 원드라이브와 대신 주고받음
   var SCOPE = 'Files.ReadWrite offline_access', REDIRECT = location.origin + location.pathname.replace(/index\.html$/, ''), LS = 'ch_auth', PK = 'ch_pkce';
 
   function b64url(buf) { return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
@@ -31,6 +31,7 @@
   function saved() { try { return JSON.parse(localStorage.getItem(LS)); } catch (e) { return null; } }
   var refreshing = null;
   async function token() {
+    if (NAS) return '';
     var a = saved();
     if (a && a.at && Date.now() < a.exp) return a.at;
     if (a && a.rt) {
@@ -43,6 +44,7 @@
     o = o || {}; var t = await token(), r;
     var h = { Authorization: 'Bearer ' + t }; if (o.type) h['Content-Type'] = o.type;
     try { r = await fetch(GRAPH + path, { method: o.method || 'GET', headers: h, body: o.body, cache: 'no-store' }); } catch (e) { throw new Error('OFFLINE'); }
+    if (NAS && r.status >= 502) { var j = {}; try { j = await r.json(); } catch (e) { } throw new Error(j.error || '나스가 원드라이브에 연결하지 못했습니다.'); }
     if (r.status === 401) { localStorage.removeItem(LS); throw new Error('LOGIN_REQUIRED'); }
     if (r.status === 403) throw new Error('원드라이브에 쓸 권한이 없습니다. 다시 연결해 주세요.');
     return r;
@@ -55,13 +57,13 @@
       if (r.status === 404) throw new Error('원드라이브에서 「' + p + '」 폴더를 찾지 못했습니다. config.js의 폴더 이름을 확인해 주세요.');
       if (!r.ok) throw new Error('원드라이브 폴더를 읽지 못했습니다 (' + r.status + ')');
       var j = await r.json(); out = out.concat(j.value || []);
-      url = j['@odata.nextLink'] ? j['@odata.nextLink'].replace(GRAPH, '') : null;
+      url = j['@odata.nextLink'] ? j['@odata.nextLink'].replace('https://graph.microsoft.com/v1.0', '') : null;
     }
     return out.filter(function (f) { return f.file; }).map(function (f) { return { id: f.id, name: f.name, key: f.name.normalize('NFC'), eTag: f.eTag }; });
   }
   async function meta(id) { var r = await graph('/me/drive/items/' + id); if (!r.ok) throw new Error('파일 정보를 읽지 못했습니다 (' + r.status + ')'); return r.json(); }
   async function read(id) {
-    var m = await meta(id), url = m['@microsoft.graph.downloadUrl'] || m['@content.downloadUrl'], f = null;
+    var m = await meta(id), url = NAS ? null : m['@microsoft.graph.downloadUrl'] || m['@content.downloadUrl'], f = null;
     if (url) { try { f = await fetch(url, { cache: 'no-store' }); if (!f.ok) f = null; } catch (e) { f = null; } }
     if (!f) { f = await graph('/me/drive/items/' + id + '/content'); if (!f.ok) throw new Error(m.name + '을(를) 내려받지 못했습니다 (' + f.status + ')'); }
     return { buf: await f.arrayBuffer(), eTag: m.eTag, name: m.name, id: id };
@@ -81,6 +83,6 @@
     var f = await read((await r.json()).id); return JSON.parse(new TextDecoder().decode(f.buf));
   }
   async function del(id) { var r = await graph('/me/drive/items/' + id, { method: 'DELETE' }); if (!r.ok && r.status !== 404) throw new Error('파일을 지우지 못했습니다 (' + r.status + ')'); }
-  window.CH_DRIVE = { login: login, finishLogin: finishLogin, connected: function () { return !!saved(); }, folder: folder, meta: meta, read: read, write: write, writePath: writePath, readJson: readJson, del: del,
+  window.CH_DRIVE = { login: login, finishLogin: finishLogin, connected: function () { return NAS || !!saved(); }, folder: folder, meta: meta, read: read, write: write, writePath: writePath, readJson: readJson, del: del,
     logout: function () { localStorage.removeItem(LS); } };
 })();

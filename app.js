@@ -2,9 +2,9 @@
 (function () {
   'use strict';
   var D = window.CH_DRIVE, CFG = window.CH_CONFIG, $ = function (s) { return document.querySelector(s); };
-  var NAME = { name: '이름', birth: '생년', grade: '등급', job: '직업', nation: '국적', note: '비고', tag: '태그' }, NONE = '미정';
-  var SORTS = ['job', 'name', 'birth', 'grade', 'nation', 'file'], CAT = ['grade', 'job', 'nation', 'birth', 'tag'];
-  var X = load('ch_data') || { cols: [], rows: [] }, G = load('ch_grades') || CFG.GRADES.slice(), TS = load('ch_tags') || [], U = load('ch_ui2') || { s: 'job', d: 1 }, F = {}, Q = '', view = [], shown = 0, cw = [], busy = false, tabNow = 1, stat = 'grade';
+  var NAME = { name: '이름', birth: '생년', grade: '등급', job: '직업', nation: '국적', note: '비고', tag: '태그', legion: '군단', team: '조' }, NONE = '미정';
+  var SORTS = ['job', 'name', 'birth', 'grade', 'nation', 'legion', 'file'], CAT = ['grade', 'job', 'nation', 'birth', 'tag'];
+  var X = load('ch_data3') || { cols: [], rows: [] }, G = load('ch_grades') || CFG.GRADES.slice(), TS = load('ch_tags') || [], O = load('ch_org') || JSON.parse(JSON.stringify(CFG.ORG)), U = load('ch_ui2') || { s: 'job', d: 1 }, F = {}, Q = '', view = [], shown = 0, cw = [], busy = false, tabNow = 1, stat = 'grade';
   if (SORTS.indexOf(U.s) < 0) U.s = 'job';
   function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function store(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
@@ -28,14 +28,14 @@
     if (!f) throw new Error('원드라이브 「' + CFG.FOLDER + '」 폴더에 「' + CFG.FILE + '」 파일이 없습니다. 이름이 똑같은지 확인해 주세요.');
     return f;
   }
-  function use(b, id, eTag) { var r = CH.read(b); X = { cols: r.cols, rows: r.rows, id: id, e: eTag }; store('ch_data', X); draw(); }
+  function use(b, id, eTag) { var r = CH.read(b); X = { cols: r.cols, rows: r.rows, id: id, e: eTag }; store('ch_data3', X); draw(); }
   async function pull(force) {
     var f = await find(); if (!force && f.id === X.id && f.eTag === X.e) return false;
     var x = await D.read(f.id); use(await CH.Book.open(x.buf, JSZip), f.id, x.eTag); return true;
   }
   function cleanTags(a) { return (Array.isArray(a) ? a : []).map(function (g) { return { n: String(g.n || '태그'), t: CH.tags((g.t || []).map(function (x) { return '#' + x; }).join('')) }; }); }
-  async function pullGrades() { var j = await D.readJson(CFG.BACKUP_FOLDER + '/설정.json'); if (!j) return; if (Array.isArray(j.grades)) { G = j.grades.map(String); store('ch_grades', G); } TS = cleanTags(j.tags); store('ch_tags', TS); }
-  function saveGrades() { store('ch_grades', G); store('ch_tags', TS); return D.writePath(CFG.BACKUP_FOLDER + '/설정.json', new TextEncoder().encode(JSON.stringify({ grades: G, tags: TS }, null, 1)), 'application/json'); }
+  async function pullGrades() { var j = await D.readJson(CFG.BACKUP_FOLDER + '/설정.json'); if (!j) return; if (Array.isArray(j.grades)) { G = j.grades.map(String); store('ch_grades', G); } if (j.org && Array.isArray(j.org.seats) && j.org.seats.length === 7) { O = j.org; store('ch_org', O); } TS = cleanTags(j.tags); store('ch_tags', TS); }
+  function saveGrades() { store('ch_grades', G); store('ch_tags', TS); store('ch_org', O); return D.writePath(CFG.BACKUP_FOLDER + '/설정.json', new TextEncoder().encode(JSON.stringify({ grades: G, tags: TS, org: O }, null, 1)), 'application/json'); }
   function stamp() { var d = new Date(), p = function (n) { return ('0' + n).slice(-2); }; return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); }
   /* 늘 원본을 새로 받아 고침 → 저장본 확인 → 백업 → 그 사이 안 바뀌었으면 저장 */
   async function commit(fn) {
@@ -62,17 +62,19 @@
     }
     return true;
   }
-  function hay(r) { return r._h || (Object.defineProperty(r, '_h', { value: nz(X.cols.map(function (c) { return c.k === 'tag' ? CH.tagText(r.tag || []) : r[c.k]; }).join('\n')), configurable: true }), r._h); }
+  function finds(r, w) { var m = w.match(/^(\d+)(군단|조)$/); return m ? (m[2] === '군단' ? r.legion : r.team) === m[1] : hay(r).indexOf(w) >= 0; }   // 3군단으로 13군단이 나오지 않게
+  function hay(r) { return r._h || (Object.defineProperty(r, '_h', { value: nz(X.cols.map(function (c) { return cell(r, c.k); }).join('|')), configurable: true }), r._h); }
   function order(a, k, d) {
     if (k === 'file') { a.sort(function (x, y) { return (x.r - y.r) * d; }); return a; }
-    var g = gradeList(), val = function (r, k) { return k === 'grade' ? (r.grade ? g.indexOf(r.grade) : null) : k === 'birth' ? year(r) : r[k] || null; };
+    var g = gradeList(), val = function (r, k) { return k === 'grade' ? (r.grade ? g.indexOf(r.grade) : null) : k === 'birth' ? year(r) : k === 'legion' ? line(r) : r[k] || null; };
+    function line(r) { var s = seatOf(r); return !s ? null : s.why ? (s.g || 99) * 1000 + 999 : s.g * 1000 + s.t * 10 + s.p; }   // 군단 → 조 → 자리
     function by(x, y, k, d) { var p = val(x, k), q = val(y, k); if (p === null || q === null) return p === q ? 0 : p === null ? 1 : -1; return (typeof p === 'number' ? p - q : col.compare(p, q)) * d; }   // 빈칸은 늘 맨 뒤
-    // 고른 칸이 같으면 기본 순서: 직업(앞 숫자) → 생년 높은 순 → 이름 가나다
-    return a.sort(function (x, y) { return by(x, y, k, d) || by(x, y, 'job', 1) || by(x, y, 'birth', -1) || by(x, y, 'name', 1) || x.r - y.r; });
+    // 고른 칸이 같으면 기본 순서: 직업(앞 숫자) → 나이 많은 순 → 이름 가나다
+    return a.sort(function (x, y) { return by(x, y, k, d) || by(x, y, 'job', 1) || by(x, y, 'birth', 1) || by(x, y, 'name', 1) || x.r - y.r; });
   }
   function count(k) {
     var n = {}, l; X.rows.forEach(function (r) { vals(r, k).forEach(function (v) { n[v] = (n[v] || 0) + 1; }); });
-    if (k === 'grade') l = gradeList().filter(function (v) { return n[v]; }); else { l = Object.keys(n).filter(function (v) { return v !== ''; }); l.sort(k === 'birth' || k === 'decade' ? col.compare : function (a, b) { return n[b] - n[a] || col.compare(a, b); }); }
+    if (k === 'grade') l = gradeList().filter(function (v) { return n[v]; }); else { l = Object.keys(n).filter(function (v) { return v !== ''; }); l.sort(k === 'birth' || k === 'decade' || k === 'legion' ? col.compare : function (a, b) { return n[b] - n[a] || col.compare(a, b); }); }
     if (n['']) l.push(''); return l.map(function (v) { return [v, n[v]]; });
   }
 
@@ -81,10 +83,10 @@
     s = String(s || ''); var w = Q.trim().split(/\s+/).filter(Boolean); if (!w.length || !s) return E(s);
     var re = new RegExp('(' + w.map(function (x) { return x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')', 'ig'); return s.split(re).map(function (p, i) { return i % 2 ? '<mark>' + E(p) + '</mark>' : E(p); }).join('');
   }
-  function show(v, k) { return v === '' ? NONE : k === 'tag' ? '#' + v : v; }
+  function show(v, k) { return v === '' ? (k === 'legion' ? '자리 없음' : NONE) : k === 'legion' && int(v) ? v + '군단' : k === 'team' && int(v) ? v + '조' : k === 'tag' ? '#' + v : v; }
   /* 칸 너비: 내용 길이에 맞추되 너무 길면 줄임 */
   function em(t) { var n = 0; t = String(t || ''); for (var i = 0; i < t.length; i++) n += t.charCodeAt(i) > 0x2e7f ? 1 : 0.58; return n; }
-  function cell(r, k) { return k === 'tag' ? CH.tagText(r.tag || []) : String(r[k] || '').replace(/\s*\n\s*/g, ' / '); }
+  function cell(r, k) { return k === 'tag' ? CH.tagText(r.tag || []) : (k === 'legion' || k === 'team') && r[k] ? show(r[k], k) : String(r[k] || '').replace(/\s*\n\s*/g, ' / '); }
   function widths() {
     var wide = matchMedia('(min-width: 760px)').matches, f = wide ? 14.5 : 13.5, cap = { name: wide ? 14 : 7.5, note: 24, tag: 34 };
     cw = X.cols.map(function (c) { var m = em(c.h) + 1.4; X.rows.forEach(function (r) { m = Math.max(m, em(cell(r, c.k)) * (c.k === 'name' ? 1.05 : 1)); }); return Math.ceil(Math.min(m, cap[c.k] || 16) * f + 20); });
@@ -94,11 +96,11 @@
     return '<tr data-i="' + i + '" tabindex="0"><td class="c0">' + (i + 1) + '</td>' + X.cols.map(function (c) { return '<td class="' + ({ name: 'cn', tag: 'ct', birth: 'cb' }[c.k] || '') + '"' + (c.k === 'name' ? ' style="left:' + cw.no + 'px"' : '') + '>' + hl(cell(r, c.k)) + '</td>'; }).join('') + '</tr>';
   }
   function list() {
-    var w = Q.split(/\s+/).map(nz).filter(Boolean); view = order(X.rows.filter(function (r) { return match(r) && w.every(function (x) { return hay(r).indexOf(x) >= 0; }); }), U.s, U.d); shown = 0;
+    var w = Q.split(/\s+/).map(nz).filter(Boolean); view = order(X.rows.filter(function (r) { return match(r) && w.every(function (x) { return finds(r, x); }); }), U.s, U.d); shown = 0;
     var tn = (F.tag || []).length, nf = Object.keys(F).reduce(function (n, k) { return n + F[k].length; }, 0) - tn;
     $('#cnt').textContent = view.length === X.rows.length ? view.length + '명' : view.length + '명 / 전체 ' + X.rows.length + '명';
     $('#fl').textContent = nf ? '조건 ' + nf : '조건'; $('#fl').classList.toggle('on', !!nf); $('#tf').textContent = tn ? '태그 ' + tn : '태그'; $('#tf').classList.toggle('on', !!tn); $('#qx').hidden = !Q;
-    $('#so').innerHTML = SORTS.map(function (k) { return '<option value="' + k + '"' + (k === U.s ? ' selected' : '') + '>' + (k === 'file' ? '엑셀 순서' : k === 'job' ? '기본순' : NAME[k] + '순') + '</option>'; }).join('');
+    $('#so').innerHTML = SORTS.map(function (k) { return '<option value="' + k + '"' + (k === U.s ? ' selected' : '') + '>' + (k === 'file' ? '엑셀 순서' : k === 'job' ? '기본순' : k === 'legion' ? '군단순' : NAME[k] + '순') + '</option>'; }).join('');
     $('#dir').textContent = U.d > 0 ? '↑' : '↓'; $('#dir').setAttribute('aria-label', U.d > 0 ? '거꾸로 정렬하기' : '원래 방향으로 정렬하기');
     $('#act').innerHTML = Object.keys(F).map(function (k) { return F[k].map(function (v) { return '<button class="chip on" data-k="' + k + '" data-v="' + E(v) + '">' + E((v === '' ? NAME[k === 'decade' ? 'birth' : k] + ' ' : '') + show(v, k)) + ' ×</button>'; }).join(''); }).join('') + (nf + tn > 1 ? '<button class="chip" data-all="1">모두 풀기</button>' : '');
     var box = $('#tbl'), left = box.scrollLeft;
@@ -111,7 +113,7 @@
   }
   function more() { if (shown >= view.length) return; var to = Math.min(shown + 150, view.length), h = ''; for (var i = shown; i < to; i++) h += rowHtml(view[i], i); shown = to; $('#tbl tbody').insertAdjacentHTML('beforeend', h); }
   $('#tbl').addEventListener('scroll', function () { while (shown < view.length && this.scrollTop + this.clientHeight > this.scrollHeight - 1500) more(); }, { passive: true });
-  addEventListener('resize', function () { if (tabNow === 1 && !$('#layer').innerHTML && document.activeElement !== $('#q')) list(); });
+  addEventListener('resize', function () { if (tabNow === 4 && !$('#layer').innerHTML) legions(); if (tabNow === 1 && !$('#layer').innerHTML && document.activeElement !== $('#q')) list(); });
   function sortBy(k) { if (U.s === k) U.d = -U.d; else { U.s = k; U.d = 1; } store('ch_ui2', U); list(); }
   $('#so').onchange = function () { U.s = this.value; U.d = 1; store('ch_ui2', U); list(); }; $('#dir').onclick = function () { U.d = -U.d; store('ch_ui2', U); list(); };
   $('#q').oninput = function () { Q = this.value; list(); }; $('#q').onkeydown = function (e) { if (e.key === 'Enter') this.blur(); }; $('#qx').onclick = function () { Q = $('#q').value = ''; list(); $('#q').focus(); };
@@ -127,12 +129,14 @@
   document.addEventListener('keydown', function (e) { if (e.key !== 'Escape') return; if ($('#layer2').innerHTML) $('#layer2').innerHTML = ''; else close(true); });
 
   function card(r) {
-    var s = sheet('<h2>' + E(r.name) + '</h2><dl>' + X.cols.filter(function (c) { return c.k !== 'name'; }).map(function (c) {
+    replan(); var sw = where(r), s = sheet('<h2>' + E(r.name) + '</h2>' + (sw ? '<p class="st">' + E(sw) + '</p>' : '') + '<dl>' + X.cols.filter(function (c) { return c.k !== 'name'; }).map(function (c) {
       var v = c.k === 'tag' ? r.tag : r[c.k]; if (c.k === 'tag' && v.length) return '<dt>' + E(c.h) + '</dt><dd class="chips">' + v.map(function (t) { return '<button class="chip" data-t="' + E(t) + '">#' + E(t) + '</button>'; }).join('') + '</dd>';
-      return '<dt>' + E(c.h) + '</dt><dd' + (v && v.length ? '>' + E(v) : ' class="no">' + (c.k === 'grade' ? NONE : '비어 있음')) + '</dd>';
-    }).join('') + '</dl><div class="foot"><p class="err"></p><button class="main" id="ed">수정</button><div class="act2"><button class="plain red" id="rm">삭제</button><button class="plain" id="cl">닫기</button></div></div>', r.name);
+      return '<dt>' + E(c.h) + '</dt><dd' + (v && v.length ? '>' + E(show(v, c.k)) : ' class="no">' + (c.k === 'grade' ? NONE : '비어 있음')) + '</dd>';
+    }).join('') + '</dl><div class="foot"><p class="err"></p><button class="main" id="ed">수정</button><div class="act2"><button class="plain" id="sm">' + (sw ? '자리 옮기기' : '군단에 배치') + '</button><button class="plain" id="so2"' + (sw ? '' : ' disabled') + '>자리 비우기</button></div><div class="act2"><button class="plain red" id="rm">삭제</button><button class="plain" id="cl">닫기</button></div></div>', r.name);
     s.onclick = function (e) { var t = e.target.closest('[data-t]'); if (t) only('tag', t.dataset.t); };
     $('#cl').onclick = function () { close(true); }; $('#ed').onclick = function () { if (!busy) form(r); };
+    $('#sm').onclick = function () { if (busy) return; moving = r; var z = seatOf(r); $('#layer2').innerHTML = ''; close(); if (z && z.g) LG = z.g; tab(4); };
+    $('#so2').onclick = function () { if (busy || !confirm('「' + r.name + '」을(를) 이 자리에서 뺄까요?\n캐릭터는 명단에 그대로 남습니다.')) return; run(s, function (b) { CH.edit(b, r, mix(r, out(r))); }, '「' + r.name + '」 자리를 비웠습니다', $('#so2'), '비우는 중…'); };
     $('#rm').onclick = function () { if (busy || !confirm('「' + r.name + '」을(를) 명단에서 지울까요?\n엑셀에서도 그 줄이 지워집니다.')) return; run(s, function (b) { CH.del(b, r); }, '「' + r.name + '」을(를) 지웠습니다', $('#rm'), '지우는 중…'); };
   }
   async function run(s, fn, ok, btn, ing) {
@@ -166,49 +170,152 @@
       num: function (t) { return X.rows.filter(function (r) { return match(r) && (r.tag || []).indexOf(t) >= 0; }).length; }, foot: function () { return X.rows.filter(function (r) { return match(r); }).length + '명 보기'; }, done: function () { document.body.style.overflow = ''; list(); } });
   };
 
+  /* ── 군단 편제: 군단 1~19 · 조 1~7 · 자리 7. 1조장이 군단장을, 1군단장이 전단장을 겸함 ── */
+  var NG = CFG.LEGIONS || 19, NT = CFG.TEAMS || 7, LG = 0, seatMap = {}, lost = [], moving = null;
+  function seats() { return G.filter(function (x) { return O.seats.indexOf(x) >= 0; }); }   // 자리 이름은 설정의 등급 순서대로
+  function int(v) { return /^\d+$/.test(v || '') ? +v : 0; }
+  /* 엑셀에 적힌 군단·조·등급이 어느 자리인지. 자리가 없으면 null, 맞지 않으면 {why} */
+  function seatOf(r) {
+    var g = int(r.legion), t = int(r.team), p = seats().indexOf(r.grade), top = r.grade === O.top, boss = r.grade === O.legion;
+    if (top) { g = r.legion ? g : 1; t = r.team ? t : 1; p = 0; } else if (boss) { t = r.team ? t : 1; p = 0; }
+    if (!r.legion && !top) return r.team ? { why: '군단이 비어 있음' } : null;
+    if (g < 1 || g > NG) return { why: '없는 군단: ' + r.legion };
+    if (!r.team && !t) return { g: g, why: '조가 비어 있음' }; if (t < 1 || t > NT) return { g: g, why: '없는 조: ' + r.team };
+    if (p < 0) return { g: g, why: r.grade ? '자리 이름이 아닌 등급: ' + r.grade : '등급이 비어 있음' };
+    if (top && (g !== 1 || t !== 1)) return { g: g, why: O.top + '은 1군단 1조 자리입니다' }; if (boss && t !== 1) return { g: g, why: O.legion + '은 1조 자리입니다' };
+    return { g: g, t: t, p: p };
+  }
+  function key(g, t, p) { return g + '-' + t + '-' + p; }
+  function plan(rows) { var m = {}, bad = []; rows.forEach(function (r) { var s = seatOf(r); if (!s) return; if (s.why) return bad.push({ r: r, g: s.g || 0, why: s.why }); var k = key(s.g, s.t, s.p); (m[k] = m[k] || []).push(r); if (m[k].length > 1) bad.push({ r: r, g: s.g, why: seatName(s.g, s.t, s.p) + ' 자리에 두 명' }); }); return { m: m, bad: bad }; }
+  function replan() { var x = plan(X.rows); seatMap = x.m; lost = x.bad; }
+  function at(g, t, p) { return seatMap[key(g, t, p)] || []; }
+  function rank(g, t, p) { return p === 0 && t === 1 ? (g === 1 ? O.top : O.legion) : seats()[p] || ''; }
+  function seatName(g, t, p) { return g + '군단 ' + t + '조 ' + rank(g, t, p); }
+  function where(r) { var s = seatOf(r); return !s ? '' : s.why ? s.why : seatName(s.g, s.t, s.p); }
+  function placed(g) { var n = 0; for (var t = 1; t <= NT; t++) for (var p = 0; p < 7; p++) if (at(g, t, p).length) n++; return n; }
+  function put(g, t, p) { return { legion: String(g), team: String(t), grade: rank(g, t, p) }; }
+  function plain(gr) { return gr === O.top || gr === O.legion ? seats()[0] : gr; }
+  function out(r) { return { legion: '', team: '', grade: plain(r.grade) }; }   // 자리에서 빼면 군단·조만 비움
+  function mix(r, p) { var o = {}, k; for (k in r) o[k] = r[k]; for (k in p) o[k] = p[k]; return o; }
+  /* 저장 직전 새로 받은 엑셀에서 그 자리에 다른 사람이 들어와 있지 않은지 확인 */
+  function sole(b, g, t, p) { var l = plan(CH.read(b).rows).m[key(g, t, p)]; if (!l || l.length !== 1) throw new Error('CHANGED'); }
+  function seatIn(b, list) { CH.ensure(b, ['legion', 'team', 'grade']); list.forEach(function (x) { CH.edit(b, x.r, mix(x.r, x.p)); }); }
+
+  function mini(g) { var h = ''; for (var p = 0; p < 7; p++) for (var t = 1; t <= NT; t++) h += '<i' + (at(g, t, p).length ? ' class="f"' : '') + '></i>'; return '<span class="mini" aria-hidden="true">' + h + '</span>'; }
+  function legions() {
+    replan(); var all = 0, wide = matchMedia('(min-width: 700px)').matches, box = $('#lg0'), keep = box.scrollLeft, keepY = box.scrollTop; for (var i = 1; i <= NG; i++) all += placed(i);
+    var h = '<button data-g="0" class="' + (LG ? '' : 'on') + '"><b>전체</b><small>' + all + '/' + NG * 49 + '</small></button>';
+    for (i = 1; i <= NG; i++) { var b = at(i, 1, 0)[0]; h += '<button data-g="' + i + '" class="' + (LG === i ? 'on' : '') + '" aria-pressed="' + (LG === i) + '"><b>' + (wide ? i + '군단' : i) + '</b><small>' + (wide ? (b ? E(b.name) + ' · ' : '') + placed(i) : placed(i)) + '</small></button>'; }
+    box.innerHTML = h; box.scrollLeft = keep; box.scrollTop = keepY;
+    $('#mv').innerHTML = moving ? '<div class="ban go"><span><b>' + E(moving.name) + '</b> 옮길 자리를 누르세요' + (LG ? '' : '. 먼저 군단을 고르세요') + '</span><button id="mx">그만두기</button></div>' : '';
+    if (!LG) return overview(all);
+    var S = seats(), boss = at(LG, 1, 0)[0], bad = lost.filter(function (x) { return x.g === LG; });
+    h = '<div class="lh"><button data-go="' + (LG > 1 ? LG - 1 : NG) + '" aria-label="앞 군단">‹</button><div><b>' + LG + '군단</b><span>' + rank(LG, 1, 0) + ' ' + (boss ? E(boss.name) : '비어 있음') + ' · ' + placed(LG) + '/49명</span></div><button data-go="' + (LG < NG ? LG + 1 : 1) + '" aria-label="다음 군단">›</button></div>';
+    h += '<div class="gw"><table class="gt"><thead><tr><th class="rh"></th>'; for (var t = 1; t <= NT; t++) h += '<th>' + t + '조</th>'; h += '</tr></thead><tbody>';
+    for (var p = 0; p < S.length; p++) {
+      h += '<tr><th class="rh" scope="row">' + E(S[p]) + '</th>';
+      for (t = 1; t <= NT; t++) {
+        var l = at(LG, t, p), r = l[0], lead = p === 0 && t === 1, info = r ? [r.birth, String(r.job || '').replace(/^\d+[\s.)_-]*/, '')].filter(Boolean) : [];
+        h += '<td><button data-seat="' + t + '-' + p + '" class="' + (r ? 'f' : 'e') + (lead ? ' lead' : '') + (r && moving && r.r === moving.r ? ' mv' : '') + (l.length > 1 ? ' dup' : '') + '" aria-label="' + E(seatName(LG, t, p) + ' ' + (r ? r.name : '비어 있음')) + '">' + (lead ? '<em>' + E(rank(LG, 1, 0)) + '</em>' : '') + (r ? '<b' + (r.name.length > 3 ? ' class="lo"' : '') + '>' + E(r.name) + '</b>' + (info.length ? '<small>' + info.map(E).join('<br>') + '</small>' : '') : '<s>+</s>') + '</button></td>';
+      }
+      h += '</tr>';
+    }
+    h += '</tbody></table></div>' + problems(bad); $('#lg1').innerHTML = h;
+  }
+  function problems(bad) { return bad.length ? '<div class="h2">자리를 확인해 주세요</div><p class="p">엑셀에 적힌 군단·조·등급이 편제와 맞지 않아 표에 넣지 못했습니다. 눌러서 고치세요.</p><div class="card">' + bad.map(function (x) { return '<button class="pr" data-bad="' + X.rows.indexOf(x.r) + '"><b>' + E(x.r.name) + '</b><span>' + E(x.why) + '</span></button>'; }).join('') + '</div>' : ''; }
+  function overview(all) {
+    var h = '<div class="lh one"><div><b>1949전단</b><span>' + all + '명 배치 · 빈자리 ' + (NG * 49 - all) + ' · 자리 없는 캐릭터 ' + X.rows.filter(function (r) { return !seatOf(r); }).length + '명</span></div></div><div class="lgs">';
+    for (var i = 1; i <= NG; i++) { var b = at(i, 1, 0)[0]; h += '<button data-go="' + i + '"><b>' + i + '군단</b><span>' + E(rank(i, 1, 0)) + ' ' + (b ? '<strong>' + E(b.name) + '</strong>' : '-') + '</span>' + mini(i) + '<small>' + placed(i) + '/49명</small></button>'; }
+    $('#lg1').innerHTML = h + '</div>' + problems(lost.filter(function (x) { return !x.g; }));
+  }
+  function goLegion(n) { LG = n; legions(); $('#lg1').scrollTop = 0; scrollTo(0, 0); var b = $('#lg0 .on'); if (b) b.scrollIntoView({ block: 'nearest', inline: 'center' }); }
+  $('#v4').onclick = function (e) {
+    var b = e.target.closest('button'); if (!b || busy) return; var d = b.dataset;
+    if (b.id === 'mx') { moving = null; return legions(); }
+    if (d.g !== undefined) return goLegion(+d.g); if (d.go !== undefined) return goLegion(+d.go); if (d.bad !== undefined) return card(X.rows[+d.bad]);
+    if (d.seat === undefined) return; if (!D.connected()) return toast('먼저 원드라이브에 연결해 주세요.');
+    var s = d.seat.split('-'), t = +s[0], p = +s[1], l = at(LG, t, p); if (moving) return moveTo(LG, t, p, l); if (l.length) card(l[0]); else pick(LG, t, p);
+  };
+  /* 빈자리에 넣기: 자리 없는 캐릭터에서 고르거나 새로 만들기 */
+  function pick(g, t, p) {
+    var s = sheet('<h2>' + E(seatName(g, t, p)) + '</h2><p class="p" style="padding:0 0 10px">넣을 캐릭터를 누르세요.</p><input class="in" id="pq" type="search" placeholder="이름, 직업, 태그로 찾기" aria-label="캐릭터 찾기" autocomplete="off" autocorrect="off"><div id="pl"></div><div class="foot"><p class="err"></p><button class="main" id="nw">+ 새 캐릭터를 만들어 넣기</button><button class="plain" id="cl">닫기</button></div>', seatName(g, t, p)), l;
+    function d() {
+      var q = $('#pq').value.split(/\s+/).map(nz).filter(Boolean), hit = function (r) { return q.every(function (x) { return finds(r, x); }); };
+      l = order(X.rows.filter(function (r) { return !seatOf(r) && hit(r); }), 'job', 1); var free = l.length; if (q.length) l = l.concat(order(X.rows.filter(function (r) { return seatOf(r) && hit(r); }), 'legion', 1)); l = l.slice(0, 80);
+      $('#pl').innerHTML = '<div class="l pn">' + (q.length ? '찾은 캐릭터' : '자리 없는 캐릭터 ' + free + '명') + '</div>' + (l.length ? l.map(function (r, i) { var w = where(r); return '<button class="pr" data-i="' + i + '"><b>' + E(r.name) + '</b><span>' + E([r.birth, r.job, r.grade && !w ? r.grade : ''].filter(Boolean).join(' · ')) + (w ? ' <u>지금 ' + E(w) + '</u>' : '') + '</span></button>'; }).join('') : '<div class="empty">' + (q.length ? '맞는 캐릭터가 없습니다.' : '모두 자리가 있습니다.') + '</div>');
+    }
+    d(); $('#pq').oninput = d; $('#cl').onclick = function () { close(true); }; $('#nw').onclick = function () { if (!busy) form(null, put(g, t, p)); };
+    $('#pl').onclick = function (e) {
+      var b = e.target.closest('[data-i]'); if (!b || busy) return; var r = l[+b.dataset.i], w = where(r); if (w && !confirm('「' + r.name + '」은(는) 지금 ' + w + '입니다. ' + seatName(g, t, p) + ' 자리로 옮길까요?')) return;
+      run(s, function (k) { seatIn(k, [{ r: r, p: put(g, t, p) }]); sole(k, g, t, p); }, '「' + r.name + '」 ' + seatName(g, t, p), $('#nw'), '넣는 중…');
+    };
+  }
+  /* 자리 옮기기. 사람이 있는 자리를 누르면 서로 바꿈 */
+  async function moveTo(g, t, p, l) {
+    var r = moving, s = seatOf(r), o = l[0]; if (o && o.r === r.r) { moving = null; return legions(); }
+    if (l.length > 1) return toast('두 명이 들어 있는 자리입니다. 먼저 한 명을 빼 주세요.');
+    var swap = o && s && !s.why; if (o && !confirm(swap ? '「' + r.name + '」과(와) 「' + o.name + '」의 자리를 서로 바꿀까요?' : '「' + o.name + '」을(를) 빼고 「' + r.name + '」을(를) 넣을까요?\n' + o.name + '은(는) 자리 없는 캐릭터가 됩니다.')) return;
+    $('#mv').innerHTML = '<div class="ban go"><span>저장하는 중…</span></div>';
+    try { await commit(function (b) { var L = [{ r: r, p: put(g, t, p) }]; if (o) L.push({ r: o, p: swap ? put(s.g, s.t, s.p) : out(o) }); seatIn(b, L); sole(b, g, t, p); if (swap) sole(b, s.g, s.t, s.p); }); moving = null; toast(swap ? '자리를 바꿨습니다' : '「' + r.name + '」 ' + seatName(g, t, p)); }
+    catch (e) { moving = null; toast(say(e)); if (e.message === 'LOGIN_REQUIRED') bans(); } legions();
+  }
+
   /* ── 추가와 수정 ── */
-  function form(old) {
-    var v = old ? JSON.parse(JSON.stringify(old)) : { tag: [] }, cols = X.cols.length ? X.cols : Object.keys(NAME).map(function (k) { return { k: k, h: NAME[k] }; }), first; v.tag = v.tag || [];
+  function form(old, seat) {
+    var v = old ? JSON.parse(JSON.stringify(old)) : mix({ tag: [] }, seat || {}), cols = X.cols.length ? X.cols.slice() : ['name', 'birth', 'job', 'nation', 'grade', 'note', 'tag'].map(function (k) { return { k: k, h: NAME[k] }; }), first;
+    cols = cols.filter(function (c) { return c.k !== 'legion' && c.k !== 'team' && c.k !== 'grade'; }); cols.splice(Math.min(cols.length, 4), 0, { k: 'grade', h: label('grade') }); replan(); v.tag = v.tag || [];
+    function sel(k, n, u) { var h = '<option value="">없음</option>', ok = !v[k]; for (var i = 1; i <= n; i++) { if (String(i) === v[k]) ok = true; h += '<option value="' + i + '">' + i + u + '</option>'; } if (!ok) h += '<option value="' + E(v[k]) + '">' + E(v[k]) + '</option>'; return '<select class="in" id="f_' + k + '">' + h + '</select>'; }
     var fld = function (c) {
       var id = 'f_' + c.k, l = '<label for="' + id + '">' + E(c.h) + '</label>';
-      if (c.k === 'grade') return '<div class="fd"><div class="l">' + E(c.h) + '</div><div class="chips" id="gr"></div></div>';
+      if (c.k === 'grade') return '<div class="fd two"><div><label for="f_legion">군단</label>' + sel('legion', NG, '군단') + '</div><div><label for="f_team">조</label>' + sel('team', NT, '조') + '</div></div><div class="fd"><div class="l">' + E(c.h) + '</div><div class="chips" id="gr"></div><p class="hint" id="sh"></p></div>';
       if (c.k === 'tag') return '<div class="fd">' + l + '<div class="chips" id="tg" style="margin:0 0 8px"></div><input class="in" id="' + id + '" placeholder="태그를 적고 엔터" autocomplete="off" autocapitalize="off" enterkeyhint="done"><div class="chips" data-g="tag"></div><button class="pick" id="tb">태그 둘러보고 고르기</button></div>';
       if (c.k === 'note') return '<div class="fd">' + l + '<textarea class="in" id="' + id + '">' + E(v.note) + '</textarea></div>';
       return '<div class="fd">' + l + '<input class="in" id="' + id + '" value="' + E(v[c.k]) + '" autocomplete="off" autocorrect="off"' + (c.k === 'birth' ? ' inputmode="numeric" placeholder="예: 1991"' : '') + '>' + (c.k === 'job' || c.k === 'nation' ? '<div class="chips" data-g="' + c.k + '"></div>' : '') + '</div>';
     };
     var s = sheet('<h2>' + (old ? '수정' : '새 캐릭터') + '</h2>' + cols.map(fld).join('') + '<div class="foot"><p class="err"></p><button class="main" id="sv">저장</button><button class="plain" id="cl">취소</button></div>', old ? '수정' : '새 캐릭터', function () { return JSON.stringify(collect()) === first || confirm('적은 내용을 버릴까요?'); });
-    function grades() { var e = $('#gr'); if (e) e.innerHTML = [''].concat(gradeList()).map(function (g) { return '<button class="chip' + ((v.grade || '') === g ? ' on' : '') + '" data-gr="' + E(g) + '" aria-pressed="' + ((v.grade || '') === g) + '">' + E(g || NONE) + '</button>'; }).join(''); }
+    /* 1조 조장이면 군단장, 1군단이면 전단장으로 맞춤 */
+    function rankFix(by) {
+      if (by === 'seat') v.grade = plain(v.grade || ''); else if (v.grade === O.top) { v.legion = '1'; v.team = '1'; } else if (v.grade === O.legion) v.team = '1';
+      if (v.team === '1' && int(v.legion) && plain(v.grade || '') === seats()[0]) v.grade = rank(+v.legion, 1, 0);
+      grades();
+    }
+    function taken() { var z = seatOf(v); return z && !z.why ? at(z.g, z.t, z.p).filter(function (r) { return !old || r.r !== old.r; }) : []; }
+    function hint() { var z = seatOf(v), o = taken(); $('#f_legion').value = v.legion || ''; $('#f_team').value = v.team || ''; $('#sh').textContent = !z ? '군단·조·등급을 고르면 자리가 정해집니다.' : z.why ? z.why : seatName(z.g, z.t, z.p) + (o.length ? ' — 지금 「' + o[0].name + '」이(가) 있습니다' : ' — 넣을 수 있습니다') + (z.t === 1 && z.p === 0 ? (z.g === 1 ? ' (1조장·군단장 겸임)' : ' (1조장 겸임)') : ''); }
+    function grades() { hint(); var e = $('#gr'); if (e) e.innerHTML = [''].concat(gradeList()).map(function (g) { return '<button class="chip' + ((v.grade || '') === g ? ' on' : '') + '" data-gr="' + E(g) + '" aria-pressed="' + ((v.grade || '') === g) + '">' + E(g || NONE) + '</button>'; }).join(''); }
     function tagsNow() { var e = $('#tg'); if (e) { e.innerHTML = v.tag.map(function (t) { return '<button class="chip on" data-rm="' + E(t) + '" aria-label="' + E(t) + ' 빼기">#' + E(t) + ' ×</button>'; }).join(''); e.hidden = !v.tag.length; } }
     function hints(k) {
       var e = s.querySelector('[data-g="' + k + '"]'), i = $('#f_' + k); if (!e) return; var q = nz(i.value.replace(/#/g, '')), all = count(k).map(function (x) { return x[0]; }).filter(function (x) { return x && (k !== 'tag' || v.tag.indexOf(x) < 0); });
       if (q) all = all.filter(function (x) { return nz(x).indexOf(q) >= 0 && nz(x) !== q; }); if (k === 'tag' && !q) all = []; else if (k === 'tag') { TS.forEach(function (g) { g.t.forEach(function (t) { if (nz(t).indexOf(q) >= 0 && nz(t) !== q && all.indexOf(t) < 0 && v.tag.indexOf(t) < 0) all.push(t); }); }); } e.innerHTML = all.slice(0, k === 'tag' ? 10 : 8).map(function (x) { return '<button class="chip" data-p="' + E(x) + '">' + E(show(x, k)) + '</button>'; }).join('');
     }
     function addTag(t) { CH.tags('#' + t.replace(/[,#]+/g, '#')).forEach(function (x) { if (v.tag.indexOf(x) < 0) v.tag.push(x); }); tagsNow(); hints('tag'); }
-    function collect() { var o = {}; cols.forEach(function (c) { if (c.k === 'grade') o.grade = v.grade || ''; else if (c.k === 'tag') { o.tag = v.tag.slice(); CH.tags(($('#f_tag').value.trim() ? '#' : '') + $('#f_tag').value.replace(/[,#]+/g, '#').trim()).forEach(function (x) { if (o.tag.indexOf(x) < 0) o.tag.push(x); }); } else o[c.k] = $('#f_' + c.k).value.trim(); }); return o; }
+    function collect() { var o = {}; cols.forEach(function (c) { if (c.k === 'grade') { o.grade = v.grade || ''; o.legion = v.legion || ''; o.team = v.team || ''; } else if (c.k === 'tag') { o.tag = v.tag.slice(); CH.tags(($('#f_tag').value.trim() ? '#' : '') + $('#f_tag').value.replace(/[,#]+/g, '#').trim()).forEach(function (x) { if (o.tag.indexOf(x) < 0) o.tag.push(x); }); } else o[c.k] = $('#f_' + c.k).value.trim(); }); return o; }
     grades(); tagsNow(); ['job', 'nation', 'tag'].forEach(hints); first = JSON.stringify(collect());
     s.addEventListener('input', function (e) { var k = e.target.id.slice(2); if (['job', 'nation', 'tag'].indexOf(k) >= 0) hints(k); });
     s.addEventListener('keydown', function (e) { if (e.isComposing || e.keyCode === 229) return; if (e.target.id === 'f_tag' && (e.key === 'Enter' || e.key === ',')) { e.preventDefault(); if (e.target.value.trim()) { var t = e.target.value; e.target.value = ''; addTag(t); } } else if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.target.blur(); });
     s.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b || busy) return;
-      if (b.dataset.gr !== undefined) { v.grade = b.dataset.gr; grades(); }
+      if (b.dataset.gr !== undefined) { v.grade = b.dataset.gr; rankFix('grade'); }
       else if (b.dataset.rm !== undefined) { v.tag = v.tag.filter(function (t) { return t !== b.dataset.rm; }); tagsNow(); hints('tag'); }
       else if (b.dataset.p !== undefined) { var k = b.parentNode.dataset.g, i = $('#f_' + k); if (k === 'tag') { i.value = ''; addTag('#' + b.dataset.p); } else { i.value = b.dataset.p; hints(k); } }
     });
+    ['legion', 'team'].forEach(function (k) { $('#f_' + k).onchange = function () { v[k] = this.value; rankFix('seat'); }; });
     if ($('#tb')) $('#tb').onclick = function () { document.activeElement.blur(); browse({ title: '태그 고르기', desc: '눌러서 넣고, 다시 누르면 빠집니다.', sel: function () { return v.tag; }, toggle: function (t) { v.tag = flip(v.tag, t); }, num: function (t) { return X.rows.filter(function (r) { return (r.tag || []).indexOf(t) >= 0; }).length; }, foot: function () { return v.tag.length ? v.tag.length + '개 고름 · 완료' : '완료'; }, done: function () { tagsNow(); hints('tag'); } }); };
     $('#cl').onclick = function () { close(true); };
     $('#sv').onclick = function () {
       var o = collect(); if (!o.name) { s.querySelector('.err').textContent = '이름을 적어 주세요.'; $('#f_name').focus(); return; }
       if (old && JSON.stringify(o) === first) return close();
       if ((!old || old.name !== o.name) && X.rows.some(function (r) { return r.name === o.name; }) && !confirm('「' + o.name + '」이(가) 이미 명단에 있습니다. 그래도 저장할까요?')) return;
-      run(s, function (b) { if (old) CH.edit(b, old, o); else CH.add(b, o); }, '「' + o.name + '」 저장했습니다', $('#sv'), '저장하는 중…');
+      var z = seatOf(o), oc = z && !z.why ? taken() : [], chg = !old || old.legion !== o.legion || old.team !== o.team || old.grade !== o.grade; if (!chg) oc = [];
+      if (oc.length && !confirm(seatName(z.g, z.t, z.p) + '에 「' + oc.map(function (r) { return r.name; }).join('」, 「') + '」이(가) 있습니다.\n빼고 「' + o.name + '」을(를) 넣을까요? 빠진 캐릭터는 명단에 그대로 남습니다.')) return;
+      run(s, function (b) { CH.ensure(b, o.legion || o.team ? ['legion', 'team', 'grade'] : o.grade ? ['grade'] : []); oc.forEach(function (r) { CH.edit(b, r, mix(r, out(r))); }); if (old) CH.edit(b, old, o); else CH.add(b, o); if (chg && z && !z.why) sole(b, z.g, z.t, z.p); }, '「' + o.name + '」 저장했습니다', $('#sv'), '저장하는 중…');
     };
     if (!old && matchMedia('(min-width: 760px)').matches) $('#f_name').focus();
   }
-  $('#add').onclick = function () { form(null); };
+  $('#add').onclick = function () { form(null, tabNow === 4 && LG ? { legion: String(LG) } : null); };
 
   /* ── 조건 고르기 ── */
   $('#fl').onclick = function () {
-    var ks = ['job', 'grade', 'nation', 'decade', 'birth'], s = sheet('<h2>조건으로 모아보기</h2><div id="fb"></div><div class="foot"><button class="main" id="ok"></button><button class="plain" id="cl">조건 모두 풀기</button></div>', '조건', function () { list(); return true; });
+    var ks = ['job', 'legion', 'grade', 'nation', 'decade', 'birth'], s = sheet('<h2>조건으로 모아보기</h2><div id="fb"></div><div class="foot"><button class="main" id="ok"></button><button class="plain" id="cl">조건 모두 풀기</button></div>', '조건', function () { list(); return true; });
     function d() {
       var top = s.scrollTop;
       $('#fb').innerHTML = ks.map(function (k) { var l = count(k); if (!l.length || !has(k === 'decade' ? 'birth' : k)) return ''; return '<div class="fd"><div class="l">' + (k === 'decade' ? '생년 (10년 단위)' : E(label(k))) + '</div><div class="chips">' + l.map(function (x) { var on = (F[k] || []).indexOf(x[0]) >= 0; return '<button class="chip' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-k="' + k + '" data-v="' + E(x[0]) + '">' + E(show(x[0], k)) + '<small>' + x[1] + '</small></button>'; }).join('') + '</div></div>'; }).join('');
@@ -227,6 +334,7 @@
     $('#v2').innerHTML = h + '<div class="card">' + (l.length ? l.map(function (x) { return '<div class="sr"><button class="go" data-k="' + stat + '" data-v="' + E(x[0]) + '"><b>' + E(show(x[0], stat)) + '</b><em>' + x[1] + '명 · ' + (n ? Math.round(x[1] / n * 100) : 0) + '%</em><u><i style="width:' + x[1] / mx * 100 + '%"></i></u></button>' + (x[0] !== '' && stat !== 'birth' ? '<button class="ed" data-r="' + E(x[0]) + '" aria-label="' + E(x[0]) + ' 이름 바꾸기">바꾸기</button>' : '<span class="ed' + (stat === 'birth' ? ' w' : '') + '"></span>') + '</div>'; }).join('') : '<div class="empty">아직 보여드릴 내용이 없습니다.</div>') + '</div>';
   }
   $('#v2').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.c) { stat = b.dataset.c; stats(); } else if (b.dataset.r !== undefined) ren(stat, b.dataset.r); else only(b.dataset.k, b.dataset.v); };
+  function orgAll() { return [O.top, O.legion].concat(O.seats); }
   /* 같은 값을 한꺼번에 바꾸기 */
   function ren(k, from) {
     var n = X.rows.filter(function (r) { return vals(r, k).indexOf(from) >= 0; }).length;
@@ -234,10 +342,11 @@
     $('#cl').onclick = function () { close(true); };
     $('#sv').onclick = async function () {
       var to = $('#rn').value.trim(); if (k === 'tag') to = CH.tags(to ? '#' + to.replace(/#/g, '') : '')[0] || ''; if (!to) { s.querySelector('.err').textContent = '새 이름을 적어 주세요.'; return; } if (to === from) return close();
+      if (k === 'grade' && orgAll().indexOf(from) >= 0 && orgAll().indexOf(to) >= 0) { s.querySelector('.err').textContent = '둘 다 군단 편제에 쓰는 이름이라 합칠 수 없습니다.'; return; }
       if (n && count(k).some(function (x) { return x[0] === to; }) && !confirm('「' + to + '」이(가) 이미 있습니다. 하나로 합칠까요?')) return;
       if (n && !(await run(s, function (b) { CH.rename(b, k, from, to); }, n + '명을 「' + show(to, k) + '」(으)로 바꿨습니다', $('#sv'), '바꾸는 중…'))) return; if (!n) close();
       if (k === 'tag' && TS.some(function (g) { return g.t.indexOf(from) >= 0; })) { TS.forEach(function (g) { g.t = g.t.map(function (t) { return t === from ? to : t; }).filter(function (t, i, a) { return a.indexOf(t) === i; }); }); keepGrades(); }
-      if (k === 'grade') { var i = G.indexOf(from), j = G.indexOf(to); if (i >= 0) { if (j >= 0) G.splice(i, 1); else G[i] = to; keepGrades(); } }
+      if (k === 'grade') { if (O.top === from) O.top = to; if (O.legion === from) O.legion = to; O.seats = O.seats.map(function (x) { return x === from ? to : x; }); var i = G.indexOf(from), j = G.indexOf(to); if (i >= 0) { if (j >= 0) G.splice(i, 1); else G[i] = to; keepGrades(); } }
     };
   }
 
@@ -252,11 +361,11 @@
     $('#v3').innerHTML = tagHtml + '<div class="h2">등급</div><p class="p">위에 있을수록 높은 등급입니다. 이 순서로 정렬됩니다.</p><div class="card">' + g.map(function (x, i) { return '<div class="gr"><b>' + E(x) + '<small>' + (n[x] || 0) + '명</small></b><button data-u="' + i + '" aria-label="' + E(x) + ' 위로"' + (i ? '' : ' disabled') + '>▲</button><button data-d="' + i + '" aria-label="' + E(x) + ' 아래로"' + (i < g.length - 1 ? '' : ' disabled') + '>▼</button><button class="x" data-r="' + E(x) + '">바꾸기</button><button class="x red" data-x="' + E(x) + '">빼기</button></div>'; }).join('') + '</div>' +
       '<div class="bar"><input class="in" id="ng" placeholder="새 등급 이름" aria-label="새 등급 이름" autocomplete="off"><button id="na" style="min-height:46px;white-space:nowrap">등급 추가</button></div>' +
       '<div class="h2">엑셀 파일</div><p class="p">원드라이브 「' + E(CFG.FOLDER) + '」 폴더의 「' + E(CFG.FILE) + '」을(를) 읽고 고칩니다. 같은 이름의 새 파일로 바꿔도 그대로 읽습니다. 저장할 때마다 바뀌기 전 파일이 「' + E(CFG.BACKUP_FOLDER) + '」 폴더에 남습니다.</p>' +
-      (D.connected() ? '<button class="plain red" id="lo">이 기기에서 원드라이브 연결 끊기</button>' : '');
+      (D.connected() && !CFG.NAS ? '<button class="plain red" id="lo">이 기기에서 원드라이브 연결 끊기</button>' : '');
   }
   $('#v3').onclick = function (e) {
     var b = e.target.closest('button'), g, i; if (!b) return; var t = b.dataset;
-    if (b.id === 'lo') { if (confirm('연결을 끊고 이 기기에 저장된 명단도 지울까요?\n원드라이브의 엑셀은 그대로 있습니다.')) { D.logout(); TS = []; ['ch_data', 'ch_grades', 'ch_tags'].forEach(function (k) { localStorage.removeItem(k); }); X = { cols: [], rows: [] }; F = {}; G = CFG.GRADES.slice(); bans(); draw(); } return; }
+    if (b.id === 'lo') { if (confirm('연결을 끊고 이 기기에 저장된 명단도 지울까요?\n원드라이브의 엑셀은 그대로 있습니다.')) { D.logout(); TS = []; ['ch_data3', 'ch_grades', 'ch_tags', 'ch_org'].forEach(function (k) { localStorage.removeItem(k); }); X = { cols: [], rows: [] }; F = {}; G = CFG.GRADES.slice(); O = JSON.parse(JSON.stringify(CFG.ORG)); moving = null; bans(); draw(); } return; }
     if (!D.connected()) return toast('먼저 원드라이브에 연결해 주세요.');
     if (b.id === 'na') { var v = $('#ng').value.trim(); if (!v) return; if (gradeList().indexOf(v) >= 0) return toast('이미 있는 등급입니다.'); G = gradeList().concat(v); return keepGrades(); }
     if (b.id === 'ga') { var gn = $('#gg').value.trim(); if (!gn) return; if (TS.some(function (x) { return x.n === gn; })) return toast('이미 있는 묶음입니다.'); TS.push({ n: gn, t: [] }); keepGrades(); return $('[data-ti="' + (TS.length - 1) + '"]').focus(); }
@@ -265,7 +374,7 @@
     if (t.gx !== undefined) { if (!TS[+t.gx].t.length || confirm('「' + TS[+t.gx].n + '」 묶음과 미리 지정한 태그 ' + TS[+t.gx].t.length + '개를 뺄까요?\n캐릭터에 붙은 태그는 그대로입니다.')) { TS.splice(+t.gx, 1); keepGrades(); } return; }
     if (t.tx !== undefined) { TS[+t.tx].t = TS[+t.tx].t.filter(function (x) { return x !== t.t; }); return keepGrades(); }
     if (t.r !== undefined) return ren('grade', t.r);
-    if (t.x !== undefined) { if (X.rows.some(function (r) { return r.grade === t.x; })) return toast('이 등급인 캐릭터가 있어 뺄 수 없습니다. 「바꾸기」로 다른 등급에 합쳐 주세요.'); if (confirm('「' + t.x + '」 등급을 뺄까요?')) { G = G.filter(function (x) { return x !== t.x; }); keepGrades(); } return; }
+    if (t.x !== undefined) { if (orgAll().indexOf(t.x) >= 0) return toast('군단 편제에 쓰는 등급이라 뺄 수 없습니다. 이름은 「바꾸기」로 바꿀 수 있습니다.'); if (X.rows.some(function (r) { return r.grade === t.x; })) return toast('이 등급인 캐릭터가 있어 뺄 수 없습니다. 「바꾸기」로 다른 등급에 합쳐 주세요.'); if (confirm('「' + t.x + '」 등급을 뺄까요?')) { G = G.filter(function (x) { return x !== t.x; }); keepGrades(); } return; }
     if (t.u !== undefined || t.d !== undefined) { g = gradeList(); i = t.u !== undefined ? +t.u - 1 : +t.d; var x = g[i]; g[i] = g[i + 1]; g[i + 1] = x; G = g; keepGrades(); }
   };
 
@@ -277,9 +386,9 @@
   };
 
   /* ── 전체 ── */
-  function draw() { if (tabNow === 1) list(); else if (tabNow === 2) stats(); else setting(); }
-  function tab(n) { tabNow = n; document.body.classList.toggle('t1', n === 1); [1, 2, 3].forEach(function (i) { $('#v' + i).hidden = i !== n; $('#t' + i).classList.toggle('on', i === n); $('#t' + i).setAttribute('aria-current', i === n ? 'page' : 'false'); }); $('#add').hidden = n === 3; draw(); scrollTo(0, 0); }
-  [1, 2, 3].forEach(function (i) { $('#t' + i).onclick = function () { tab(i); }; });
+  function draw() { if (tabNow === 1) list(); else if (tabNow === 2) stats(); else if (tabNow === 4) legions(); else setting(); }
+  function tab(n) { if (n !== 4) moving = null; tabNow = n; document.body.classList.toggle('t1', n === 1); document.body.classList.toggle('t4', n === 4); [1, 2, 3, 4].forEach(function (i) { $('#v' + i).hidden = i !== n; $('#t' + i).classList.toggle('on', i === n); $('#t' + i).setAttribute('aria-current', i === n ? 'page' : 'false'); }); $('#add').hidden = n === 3; draw(); scrollTo(0, 0); }
+  [1, 2, 3, 4].forEach(function (i) { $('#t' + i).onclick = function () { tab(i); }; });
   function bans(err) {
     var c = D.connected(), h = ''; $('#ref').hidden = !c; $('#add').style.display = c ? '' : 'none';
     if (!c) h = '<div class="ban"><span>원드라이브에 연결하면 명단 엑셀을 읽어옵니다.</span><button id="lg">연결</button></div>'; if (err) h += '<div class="ban"><span>' + E(err) + '</span><button id="rt">다시</button></div>';

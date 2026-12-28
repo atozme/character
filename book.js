@@ -183,9 +183,11 @@
   };
 
   /* ── 명단 ── */
-  var KNOWN = { name: ['이름', '성명', '캐릭터'], birth: ['생년', '출생연도', '생년도', '출생'], job: ['직업'], nation: ['국적'], note: ['비고', '메모'], grade: ['등급'], tag: ['태그'] };
+  var KNOWN = { name: ['이름', '성명', '캐릭터'], birth: ['생년', '출생연도', '생년도', '출생'], job: ['직업'], nation: ['국적'], note: ['비고', '메모'], grade: ['등급'], tag: ['태그'], legion: ['군단', '소속군단'], team: ['조', '소속조'] };
+  var ADD = { legion: '군단', team: '조', grade: '등급' };
   function keyOf(h) { var q = sq(h); for (var k in KNOWN) if (KNOWN[k].indexOf(q) >= 0) return k; return null; }
   function text(v) { return v === null || v === undefined ? '' : String(v).replace(/\s+$/, '').replace(/^\s+/, ''); }
+  function num(v) { v = text(v); var m = v.normalize('NFC').match(/^제?\s*(\d+)\s*(군단|조)?$/); return m ? String(+m[1]) : v; }   // 「3군단」이라고 적어도 3으로 읽음
   function tags(v) {
     v = text(v); if (!v) return [];
     var a = v.indexOf('#') >= 0 ? v.split('#') : v.split(/[,\s]+/), seen = {};
@@ -202,7 +204,7 @@
     throw new Error('엑셀에서 「이름, 생년, 직업…」이 적힌 칸 이름 줄을 찾지 못했습니다.');
   }
   function lastRow(b, L) { for (var i = b.rows.length - 1; i >= 0; i--) { var r = b.rows[i].r; if (r <= L.row) break; if (L.cols.some(function (c) { return text(b.get(r, c.c)); })) return r; } return L.row; }
-  function readRow(b, L, r) { var o = { r: r }; L.cols.forEach(function (c) { var v = b.get(r, c.c); o[c.k] = c.k === 'tag' ? tags(v) : text(v); }); return o; }
+  function readRow(b, L, r) { var o = { r: r }; L.cols.forEach(function (c) { var v = b.get(r, c.c); o[c.k] = c.k === 'tag' ? tags(v) : c.k === 'legion' || c.k === 'team' ? num(v) : text(v); }); return o; }
   function read(b) {
     var L = layout(b), out = [], e = lastRow(b, L);
     for (var r = L.row + 1; r <= e; r++) { var o = readRow(b, L, r); if (L.cols.some(function (c) { return o[c.k].length; })) out.push(o); }
@@ -215,7 +217,7 @@
     for (var r = L.row + 1, e = lastRow(b, L); r <= e; r++) if (same(L, readRow(b, L, r), old)) return r;
     throw new Error('MOVED');
   }
-  function toCell(k, v) { if (k === 'tag') return tagText(v || []) || null; v = text(v); if (!v) return null; return /^\d{1,15}$/.test(v) && (k === 'birth') ? Number(v) : v; }
+  function toCell(k, v) { if (k === 'tag') return tagText(v || []) || null; v = text(v); if (!v) return null; return /^\d{1,15}$/.test(v) && (k === 'birth' || k === 'legion' || k === 'team') ? Number(v) : v; }
   function put(b, L, r, p, old, styles) {
     L.cols.forEach(function (c) {
       if (p[c.k] === undefined) return;
@@ -232,6 +234,13 @@
     L.cols.forEach(function (c) { b.set(r, c.c, null, st[c.k]); });
     put(b, L, r, p, null, st); return r;
   }
+  /* 군단·조 칸이 엑셀에 없으면 맨 오른쪽에 만듦. 모양은 생년 칸을 따라감 */
+  function ensure(b, ks) {
+    var L = layout(b), need = ks.filter(function (k) { return !L.cols.some(function (c) { return c.k === k; }); }); if (!need.length) return;
+    var end = 0, last = lastRow(b, L); b.rows.forEach(function (w) { if (w.r >= L.row) w.cells.forEach(function (c) { if ((c.v !== null || c.f !== null || c.extra) && c.col > end) end = c.col; }); });
+    var from = (L.cols.filter(function (c) { return c.k === 'birth'; })[0] || L.cols[L.cols.length - 1]).c, hs = b.cell(L.row, from).s, bs = usual(b, L, last, from);
+    need.forEach(function (k) { end++; b.set(L.row, end, ADD[k], hs); for (var r = L.row + 1; r <= last; r++) if (b.row(r)) b.set(r, end, null, bs); });
+  }
   function usual(b, L, last, col) { var n = {}, best = null; for (var r = last; r > L.row && r > last - 12; r--) { var c = b.cell(r, col); if (!c || c.s === null) continue; n[c.s] = (n[c.s] || 0) + 1; if (best === null || n[c.s] > n[best]) best = c.s; } return best; }
   function edit(b, old, p) { var L = layout(b), r = locate(b, L, old); if (p.name !== undefined && !text(p.name)) throw new Error('이름을 적어 주세요.'); put(b, L, r, p, old); return r; }
   function del(b, old) { var L = layout(b), r = locate(b, L, old); b.deleteRow(r); }
@@ -247,6 +256,6 @@
     }
     return n;
   }
-  var api = { Book: Book, read: read, add: add, edit: edit, del: del, rename: rename, tags: tags, tagText: tagText, text: text };
+  var api = { Book: Book, read: read, ensure: ensure, add: add, edit: edit, del: del, rename: rename, tags: tags, tagText: tagText, text: text };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CH = api;
 })(typeof window !== 'undefined' ? window : this);
