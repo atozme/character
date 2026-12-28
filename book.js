@@ -188,6 +188,12 @@
   function keyOf(h) { var q = sq(h); for (var k in KNOWN) if (KNOWN[k].indexOf(q) >= 0) return k; return null; }
   function text(v) { return v === null || v === undefined ? '' : String(v).replace(/\s+$/, '').replace(/^\s+/, ''); }
   function num(v) { v = text(v); var m = v.normalize('NFC').match(/^제?\s*(\d+)\s*(군단|조)?$/); return m ? String(+m[1]) : v; }   // 「3군단」이라고 적어도 3으로 읽음
+  /* 등급 칸의 별표: ***, **, * 를 전단장, 군단장, 조장으로 읽음 (이름은 앱 설정을 따라감) */
+  var STAR = ['조장', '군단장', '전단장'];
+  function stars(a) { STAR = a.slice(); }
+  function starOf(v) { v = text(v).replace(/\s+/g, ''); return /^[*＊★]{1,3}$/.test(v) ? v.length : 0; }
+  function grade(v) { var n = starOf(v); return n ? STAR[n - 1] : text(v); }
+  function nations(v) { var seen = {}; return text(v).split(/[,，、\/\n]+/).map(text).filter(function (x) { if (!x || seen[x]) return false; seen[x] = 1; return true; }); }   // 「한국, 미국」처럼 여러 개
   function tags(v) {
     v = text(v); if (!v) return [];
     var a = v.indexOf('#') >= 0 ? v.split('#') : v.split(/[,\s]+/), seen = {};
@@ -204,7 +210,7 @@
     throw new Error('엑셀에서 「이름, 생년, 직업…」이 적힌 칸 이름 줄을 찾지 못했습니다.');
   }
   function lastRow(b, L) { for (var i = b.rows.length - 1; i >= 0; i--) { var r = b.rows[i].r; if (r <= L.row) break; if (L.cols.some(function (c) { return text(b.get(r, c.c)); })) return r; } return L.row; }
-  function readRow(b, L, r) { var o = { r: r }; L.cols.forEach(function (c) { var v = b.get(r, c.c); o[c.k] = c.k === 'tag' ? tags(v) : c.k === 'legion' || c.k === 'team' ? num(v) : text(v); }); return o; }
+  function readRow(b, L, r) { var o = { r: r }; L.cols.forEach(function (c) { var v = b.get(r, c.c); o[c.k] = c.k === 'tag' ? tags(v) : c.k === 'legion' || c.k === 'team' ? num(v) : c.k === 'grade' ? grade(v) : text(v); }); return o; }
   function read(b) {
     var L = layout(b), out = [], e = lastRow(b, L);
     for (var r = L.row + 1; r <= e; r++) { var o = readRow(b, L, r); if (L.cols.some(function (c) { return o[c.k].length; })) out.push(o); }
@@ -221,7 +227,8 @@
   function put(b, L, r, p, old, styles) {
     L.cols.forEach(function (c) {
       if (p[c.k] === undefined) return;
-      if (old && String(toCell(c.k, old[c.k])) === String(toCell(c.k, p[c.k]))) return;   // 안 바뀐 칸은 손대지 않음
+      var star = c.k === 'grade' && p.legion && p.grade && starOf(b.get(r, c.c));   // 자리가 정해지면 별표를 글자로
+      if (old && !star && String(toCell(c.k, old[c.k])) === String(toCell(c.k, p[c.k]))) return;   // 안 바뀐 칸은 손대지 않음
       var x = b.cell(r, c.c); if (x && x.f !== null) throw new Error('「' + c.h + '」 칸에 수식이 있어 앱에서 고칠 수 없습니다. 엑셀에서 고쳐 주세요.');
       b.set(r, c.c, toCell(c.k, p[c.k]), styles ? styles[c.k] : undefined);
     });
@@ -251,11 +258,12 @@
     for (var r = L.row + 1; r <= e; r++) {
       var o = readRow(b, L, r), p = {};
       if (k === 'tag') { if (o.tag.indexOf(from) < 0) continue; p.tag = []; o.tag.forEach(function (t) { var v = t === from ? to : t; if (v && p.tag.indexOf(v) < 0) p.tag.push(v); }); }
+      else if (k === 'nation') { var l = nations(o.nation); if (l.indexOf(from) < 0) continue; p.nation = nations(l.map(function (x) { return x === from ? to : x; }).join(',')).join(', '); }
       else { if (o[k] !== from) continue; p[k] = to; }
       put(b, L, r, p, o); n++;
     }
     return n;
   }
-  var api = { Book: Book, read: read, ensure: ensure, add: add, edit: edit, del: del, rename: rename, tags: tags, tagText: tagText, text: text };
+  var api = { Book: Book, read: read, ensure: ensure, add: add, edit: edit, del: del, rename: rename, nations: nations, stars: stars, tags: tags, tagText: tagText, text: text };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CH = api;
 })(typeof window !== 'undefined' ? window : this);
