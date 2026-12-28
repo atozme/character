@@ -61,6 +61,17 @@
     }
     return out.filter(function (f) { return f.file; }).map(function (f) { return { id: f.id, name: f.name, key: f.name.normalize('NFC'), eTag: f.eTag }; });
   }
+  /* 폴더 안 목록 (사진 찾기용). 사진이면 작은 그림 주소도 같이 받음 */
+  async function kids(id, thumbs) {
+    var out = [], url = '/me/drive/' + (id ? 'items/' + encodeURIComponent(id) : 'root') + '/children?$top=200' + (thumbs ? '&$expand=thumbnails' : '&$select=id,name,folder'), n = 0;
+    while (url) {
+      var r = await graph(url);
+      if ((r.status === 429 || r.status === 503) && n++ < 4) { await new Promise(function (ok) { setTimeout(ok, Math.min(20, +r.headers.get('Retry-After') || 2) * 1000); }); continue; }
+      if (!r.ok) throw Object.assign(new Error(r.status === 404 ? '폴더를 찾지 못했습니다. 옮기거나 지웠다면 설정에서 다시 지정해 주세요.' : '폴더를 읽지 못했습니다 (' + r.status + ')'), { status: r.status });
+      var j = await r.json(); out = out.concat(j.value || []); url = j['@odata.nextLink'] ? j['@odata.nextLink'].replace('https://graph.microsoft.com/v1.0', '') : null;
+    }
+    return out;
+  }
   async function meta(id) { var r = await graph('/me/drive/items/' + id); if (!r.ok) throw Object.assign(new Error('파일 정보를 읽지 못했습니다 (' + r.status + ')'), { status: r.status }); return r.json(); }
   async function read(id, m) {
     m = m || await meta(id); var url = NAS ? null : m['@microsoft.graph.downloadUrl'] || m['@content.downloadUrl'], f = null;
@@ -83,6 +94,6 @@
     var f = await read((await r.json()).id); return JSON.parse(new TextDecoder().decode(f.buf));
   }
   async function del(id) { var r = await graph('/me/drive/items/' + id, { method: 'DELETE' }); if (!r.ok && r.status !== 404) throw new Error('파일을 지우지 못했습니다 (' + r.status + ')'); }
-  window.CH_DRIVE = { login: login, finishLogin: finishLogin, connected: function () { return NAS || !!saved(); }, folder: folder, meta: meta, read: read, write: write, writePath: writePath, readJson: readJson, del: del,
+  window.CH_DRIVE = { login: login, finishLogin: finishLogin, connected: function () { return NAS || !!saved(); }, folder: folder, kids: kids, meta: meta, read: read, write: write, writePath: writePath, readJson: readJson, del: del,
     logout: function () { localStorage.removeItem(LS); } };
 })();

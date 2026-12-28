@@ -184,7 +184,7 @@
 
   /* ── 명단 ── */
   var KNOWN = { name: ['이름', '성명', '캐릭터'], birth: ['생년', '출생연도', '생년도', '출생'], job: ['직업'], nation: ['국적'], note: ['비고', '메모'], grade: ['등급'], tag: ['태그'], legion: ['군단', '소속군단'], team: ['조', '소속조'] };
-  var ADD = { legion: '군단', team: '조', grade: '등급' };
+  var ADD = { legion: '군단', team: '조', grade: '등급', tag: '태그' };
   function keyOf(h) { var q = sq(h); for (var k in KNOWN) if (KNOWN[k].indexOf(q) >= 0) return k; return null; }
   function text(v) { return v === null || v === undefined ? '' : String(v).replace(/\s+$/, '').replace(/^\s+/, ''); }
   function num(v) { v = text(v); var m = v.normalize('NFC').match(/^제?\s*(\d+)\s*(군단|조)?$/); return m ? String(+m[1]) : v; }   // 「3군단」이라고 적어도 3으로 읽음
