@@ -4,7 +4,7 @@
   var D = window.CH_DRIVE, CFG = window.CH_CONFIG, $ = function (s) { return document.querySelector(s); };
   var NAME = { name: '이름', birth: '생년', grade: '등급', job: '직업', nation: '국적', note: '비고', tag: '태그', legion: '군단', team: '조', dual: '복수국적' }, NONE = '미정';
   var SORTS = ['job', 'name', 'birth', 'grade', 'nation', 'legion', 'file'], CAT = ['grade', 'job', 'nation', 'birth', 'tag'];
-  var X = load('ch_data4') || { cols: [], rows: [] }, G = load('ch_grades') || CFG.GRADES.slice(), TS = load('ch_tags') || [], O = load('ch_org') || JSON.parse(JSON.stringify(CFG.ORG)), U = load('ch_ui2') || { s: 'job', d: 1 }, F = {}, Q = '', view = [], shown = 0, cw = [], busy = false, tabNow = 1, stat = 'grade';
+  var X = load('ch_data5') || { cols: [], rows: [], head: 0 }, G = load('ch_grades') || CFG.GRADES.slice(), TS = load('ch_tags') || [], O = load('ch_org') || JSON.parse(JSON.stringify(CFG.ORG)), U = load('ch_ui2') || { s: 'job', d: 1 }, F = {}, Q = '', view = [], shown = 0, cw = [], busy = false, moving = null, tabNow = 1, stat = 'grade';
   if (SORTS.indexOf(U.s) < 0) U.s = 'job';
   function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function store(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
@@ -24,37 +24,123 @@
   }
 
   /* ── 원드라이브에서 읽고 쓰기 ── */
+  /* B: 원드라이브에서 마지막으로 확인한 명단. W: 아직 안 올라간 바꿈들. X(화면) = B + W */
+  var B = X, W = [], sent = null, mem = null, dirty = !!load('ch_sdirty'), rev = 0, known = false, gq = Promise.resolve(), timer = null, again = null, dropped = [], state = '';
   async function find() {
     var l = await D.folder(CFG.FOLDER), f = l.filter(function (x) { return x.key === CFG.FILE.normalize('NFC'); })[0];
     if (!f) throw new Error('원드라이브 「' + CFG.FOLDER + '」 폴더에 「' + CFG.FILE + '」 파일이 없습니다. 이름이 똑같은지 확인해 주세요.');
-    return f;
+    return { id: f.id, eTag: f.eTag };
   }
-  function use(b, id, eTag) { var r = CH.read(b); X = { cols: r.cols, rows: r.rows, id: id, e: eTag }; store('ch_data4', X); draw(); }
+  /* 아는 파일이면 폴더를 다시 훑지 않고 바로 확인. 이름이나 폴더가 달라졌으면 다시 찾음 */
+  async function look() {
+    if (B.id) {
+      var m = null; try { m = await D.meta(B.id); } catch (e) { if (!e.status) throw e; }
+      var pa = m && m.parentReference && m.parentReference.path; if (pa) { try { pa = decodeURIComponent(pa); } catch (e) { } }
+      if (m && String(m.name || '').normalize('NFC') === CFG.FILE.normalize('NFC') && (!pa || pa.normalize('NFC').split(':').pop() === '/' + CFG.FOLDER.normalize('NFC'))) return { id: B.id, eTag: m.eTag, m: m };
+    }
+    return find();
+  }
+  async function bytes(f) { if (mem && mem.id === f.id && mem.e === f.eTag) return mem; var x = await D.read(f.id, f.m); mem = { id: f.id, e: x.eTag, buf: x.buf }; return mem; }
+  function shape(b, id, e) { var r = CH.read(b); return { cols: r.cols, rows: r.rows, head: r.head, id: id, e: e }; }
+  function sig(S) { var s = JSON.stringify([S.cols, S.rows]), h = 5381, g = 52711; for (var i = 0; i < s.length; i++) { h = Math.imul(h, 33) ^ s.charCodeAt(i); g = Math.imul(g, 31) + s.charCodeAt(i) | 0; } return s.length + ':' + h + ':' + g; }
+  function base(S) {
+    B = S; store('ch_data5', B); var v = B; W.forEach(function (c) { try { v = apply(v, c); } catch (e) { } });
+    if (JSON.stringify([v.cols, v.rows]) === JSON.stringify([X.cols, X.rows])) { X = v; return; }
+    var mv = moving; X = v; if (mv) moving = X.rows.filter(function (r) { return CH.eq(X.cols, r, mv); })[0] || null; if (!(tabNow === 3 && typing())) draw(true);
+  }
   async function pull(force) {
-    var f = await find(); if (!force && f.id === X.id && f.eTag === X.e) return false;
-    var x = await D.read(f.id); use(await CH.Book.open(x.buf, JSZip), f.id, x.eTag); return true;
+    var f = await look(); if (!force && f.id === B.id && f.eTag === B.e) return false;
+    var was = B.e, x = await bytes(f); base(shape(await CH.Book.open(x.buf, JSZip), x.id, x.e)); return x.e !== was;
   }
+
+  /* 바꿈 하나를 명단에 적용. b 를 주면 엑셀에도 같은 일을 함. 화면과 엑셀이 늘 같은 규칙을 씀 */
+  function apply(S, c, b) {
+    var rows = S.rows.slice(), cols = S.cols.slice();
+    (c.ens || []).forEach(function (k) { if (!cols.some(function (x) { return x.k === k; })) cols.push({ k: k, h: NAME[k] }); }); if (b && c.ens && c.ens.length) CH.ensure(b, c.ens);
+    function at(o) { for (var i = 0, j = -1; i < rows.length; i++) if (CH.eq(cols, rows[i], o)) { if (rows[i].r === o.r) return i; if (j < 0) j = i; } if (j < 0) throw new Error('MOVED'); return j; }
+    function neat(r) { var o = { r: r.r }; cols.forEach(function (x) { o[x.k] = CH.clean(x.k, r[x.k]); }); return o; }
+    c.ops.forEach(function (p) {
+      var i;
+      if (p.t === 'edit') { i = at(p.o); if (b) CH.edit(b, rows[i], p.p); rows[i] = neat(mix(rows[i], p.p)); }
+      else if (p.t === 'add') { if (b) CH.add(b, p.p); rows.push(neat(mix(p.p, { r: (rows.length ? rows[rows.length - 1].r : S.head) + 1 }))); }
+      else if (p.t === 'del') { i = at(p.o); if (b) CH.del(b, rows[i]); var n = rows[i].r; rows.splice(i, 1); rows = rows.map(function (r) { return r.r > n ? mix(r, { r: r.r - 1 }) : r; }); }
+      else if (p.t === 'rename') { if (b) CH.rename(b, p.k, p.from, p.to); rows = rows.map(function (r) { var v = CH.swap(p.k, r[p.k], p.from, p.to); if (v === null) return r; var q = {}; q[p.k] = v; return neat(mix(r, q)); }); }
+    });
+    if (c.sole) { var m = plan(rows).m; c.sole.forEach(function (s) { var l = m[key(s[0], s[1], s[2])]; if (!l || l.length !== 1) throw new Error('CHANGED'); }); }
+    return { cols: cols, rows: rows, head: S.head, id: S.id, e: S.e };
+  }
+
+  /* 안 올라간 바꿈은 이 기기에 남겨 두고, 앱을 다시 열면 이어서 올림. 창마다 따로 둬서 두 번 올라가지 않게 함 */
+  var TAB; try { TAB = sessionStorage.getItem('ch_tab'); if (!TAB) { TAB = Date.now().toString(36) + Math.random().toString(36).slice(2, 7); sessionStorage.setItem('ch_tab', TAB); } } catch (e) { TAB = 'one'; }
+  var QK = 'ch_q_' + TAB, kept = false;
+  function keep() { if (!W.length) { try { localStorage.removeItem(QK); } catch (e) { } } else { store(QK, { at: Date.now(), l: W, s: sent }); kept = !!load(QK); } }
+  function mine() { if (W.length && kept && !load(QK)) { W = []; sent = null; base(B); return false; } return true; }   // 다른 창이 이어받아 갔으면 손 뗌
+  /* 다른 창이 살아 있는지 물어보고, 대답 없는 창의 것만 바로 이어받음 */
+  var live = {}, bc = null; try { bc = new BroadcastChannel('ch_tabs'); bc.onmessage = function (e) { if (e.data === '?') bc.postMessage(TAB); else live['ch_q_' + e.data] = 1; }; } catch (e) { }
+  function adopt() {
+    var wait = false, ks = []; try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (/^ch_q_/.test(k)) ks.push(k); } } catch (e) { }
+    ks.sort(function (a, b) { return (load(a) || {}).at - (load(b) || {}).at; }).forEach(function (k) {
+      if (k === QK && W.length) return; var q = load(k); if (!q || !q.l) return; if (k !== QK && (bc ? live[k] : Date.now() - q.at < 7000)) { wait = true; return; }
+      if (W.length) { wait = true; return; }   // 하나씩 차례로
+      W = q.l; sent = q.s || null; try { localStorage.removeItem(k); } catch (e) { } keep(); base(B);
+    });
+    if (wait) setTimeout(look4, 3000); if (W.length) kick(300);
+  }
+  function look4() { live = {}; if (!bc) return adopt(); try { bc.postMessage('?'); } catch (e) { } setTimeout(adopt, 250); }
+  setInterval(function () { if (W.length && load(QK)) keep(); }, 2000);
+
+  function chain(fn) { var p = gq.then(fn); gq = p.catch(function () { }); return p; }
+  function kick(ms) { clearTimeout(timer); clearTimeout(again); timer = setTimeout(function () { chain(work).catch(function () { }); }, ms === undefined ? 500 : ms); mark(); }
+  function mark(s) {
+    if (s !== undefined) state = s; var e = $('#ss'), n = W.length, t = state === 'go' ? '저장 중…' : n || dirty ? (state === 'wait' ? '저장 대기' + (n ? ' ' + n + '건' : '') : '저장 중…') : state === 'ok' ? '저장됨' : '';
+    e.textContent = t; e.className = state === 'wait' && (n || dirty) ? 'w' : ''; clearTimeout(mark.t); if (t === '저장됨') mark.t = setTimeout(function () { if (state === 'ok') mark(''); }, 2500);
+  }
+  /* 화면을 먼저 바꾸고 저장은 뒤에서 */
+  function act(c) { if (!D.connected()) throw new Error('LOGIN_REQUIRED'); mine(); X = apply(X, c); W.push(c); keep(); draw(true); kick(); }
+  async function work() {
+    if (!D.connected() || !mine()) return mark(); var did = false;
+    try {
+      if (W.length || dirty) mark('go');
+      for (var i = 0; W.length && i < 6; i++) { did = true; await flush(); }
+      if (dirty) { did = true; await saveGrades(); }
+      else if (known && fresh().length) { did = true; await pullGrades(); var l = fresh(); if (l.length) { var g = TS.filter(function (x) { return x.n === NEW; })[0]; if (!g) TS.push(g = { n: NEW, t: [] }); g.t = g.t.concat(l); touch(); await saveGrades(); if (tabNow === 3 && !typing()) setting(); } }
+      mark(W.length || dirty ? 'go' : did ? 'ok' : state); if (W.length || dirty) kick(); if (did) bans();
+    } catch (e) {
+      mark('wait'); bans(e.message === 'LOGIN_REQUIRED' ? '' : (e.message === 'OFFLINE' ? '인터넷에 연결되면 저절로 저장합니다. 이 기기에 남겨 뒀습니다.' : e.message === 'LOCKED' ? '엑셀 파일이 다른 곳에서 열려 있어 기다리는 중입니다. 닫으면 저절로 저장합니다.' : '아직 저장하지 못했습니다. ' + say(e)));
+      clearTimeout(again); if (e.message !== 'LOGIN_REQUIRED') again = setTimeout(function () { kick(0); }, 15000);
+    }
+  }
+  /* 원본 확인 → 모인 바꿈을 한꺼번에 적용 → 다시 열어 확인 → 백업 → 그 사이 안 바뀌었으면 올리기 */
+  async function flush() {
+    var f = await look(), x = await bytes(f), book = await CH.Book.open(x.buf, JSZip), S = shape(book, x.id, x.e), list = W.slice(), bad, cur, b;
+    if (sent) { if (sent.sig === sig(S)) { W.splice(0, sent.n); list = W.slice(); } sent = null; keep(); }   // 지난번에 올라갔는데 대답만 못 받은 경우
+    function drop(c, e) { list = list.filter(function (y) { return y !== c; }); W = W.filter(function (y) { return y !== c; }); dropped.push((c.n || '바꾼 내용') + (/^(MOVED|CHANGED)$/.test(e.message) ? '' : ' (' + e.message + ')')); }
+    do {
+      bad = false; b = null; cur = S; b = book || await CH.Book.open(x.buf, JSZip); book = null;
+      list.slice().every(function (c) { var nx; try { nx = apply(cur, c); } catch (e) { drop(c, e); return true; } try { apply(cur, c, b); } catch (e) { drop(c, e); bad = true; return false; } cur = nx; return true; });
+    } while (bad);
+    keep(); if (!list.length) { base(S); return; }
+    var out = await b.save(), S2 = shape(await CH.Book.open(out, JSZip)), st = stamp();
+    var r = await Promise.all([D.meta(x.id), D.writePath(CFG.BACKUP_FOLDER + '/' + st.slice(0, 8) + '/' + st + '_' + CFG.FILE, x.buf)]);
+    if (r[0].eTag !== x.e) return;   // 그 사이 바뀜: 처음부터 다시
+    if (!mine()) return; sent = { n: list.length, sig: sig(S2) }; keep();
+    var m; try { m = await D.write(x.id, out, CFG.FILE); } catch (e) { if (e.message !== 'OFFLINE' && !e.unsure) { sent = null; keep(); } throw e; }
+    W.splice(0, list.length); sent = null; keep(); S2.id = x.id; S2.e = m.eTag; mem = { id: x.id, e: m.eTag, buf: out }; base(S2);
+  }
+
+  /* 설정(등급 순서, 태그 목록) */
   function cleanTags(a) { return (Array.isArray(a) ? a : []).map(function (g) { return { n: String(g.n || '태그'), t: CH.tags((g.t || []).map(function (x) { return '#' + x; }).join('')) }; }); }
-  var rev = 0;
-  async function pullGrades() { var v = rev, was = JSON.stringify(O), j = await D.readJson(CFG.BACKUP_FOLDER + '/설정.json'); if (!j || v !== rev) return false; if (Array.isArray(j.grades)) { G = j.grades.map(String); store('ch_grades', G); } if (j.org && Array.isArray(j.org.seats) && j.org.seats.length === 7) { O = j.org; store('ch_org', O); } TS = cleanTags(j.tags); store('ch_tags', TS); starName(); return was !== JSON.stringify(O); }
-  /* 캐릭터에 새로 쓴 태그를 「새 태그」 묶음에 저절로 넣음 */
+  async function pullGrades() {
+    if (dirty) return false; var v = rev, was = JSON.stringify(O), j = await D.readJson(CFG.BACKUP_FOLDER + '/설정.json'); known = true; if (!j || v !== rev) return false;
+    if (Array.isArray(j.grades)) { G = j.grades.map(String); store('ch_grades', G); } if (j.org && Array.isArray(j.org.seats) && j.org.seats.length === 7) { O = j.org; store('ch_org', O); }
+    TS = cleanTags(j.tags); store('ch_tags', TS); starName(); return was !== JSON.stringify(O);
+  }
   var NEW = '새 태그';
   function fresh() { var k = {}; TS.forEach(function (g) { g.t.forEach(function (t) { k[t] = 1; }); }); var l = []; X.rows.forEach(function (r) { (r.tag || []).forEach(function (t) { if (!k[t]) { k[t] = 1; l.push(t); } }); }); return l; }
-  function keepNew(read) { if (fresh().length) gq = gq.then(async function () { if (read) await pullGrades(); var l = fresh(); if (!l.length) return; var g = TS.filter(function (x) { return x.n === NEW; })[0]; if (!g) TS.push(g = { n: NEW, t: [] }); g.t = g.t.concat(l); rev++; if (tabNow === 3 && !(document.activeElement && document.activeElement.tagName === 'INPUT')) setting(); await saveGrades(); }).catch(function () { }); }
-  function saveGrades() { store('ch_grades', G); store('ch_tags', TS); store('ch_org', O); return D.writePath(CFG.BACKUP_FOLDER + '/설정.json', new TextEncoder().encode(JSON.stringify({ grades: G, tags: TS, org: O }, null, 1)), 'application/json'); }
+  function touch() { rev++; dirty = true; store('ch_sdirty', 1); store('ch_grades', G); store('ch_tags', TS); store('ch_org', O); starName(); }
+  async function saveGrades() { var v = rev; await D.writePath(CFG.BACKUP_FOLDER + '/설정.json', new TextEncoder().encode(JSON.stringify({ grades: G, tags: TS, org: O }, null, 1)), 'application/json'); if (v === rev) { dirty = false; try { localStorage.removeItem('ch_sdirty'); } catch (e) { } } }
   function stamp() { var d = new Date(), p = function (n) { return ('0' + n).slice(-2); }; return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); }
-  /* 늘 원본을 새로 받아 고침 → 저장본 확인 → 백업 → 그 사이 안 바뀌었으면 저장 */
-  async function commit(fn) {
-    if (busy) throw new Error('앞의 저장이 끝나지 않았습니다. 잠시 뒤 다시 해 주세요.');
-    if (!D.connected()) throw new Error('LOGIN_REQUIRED');
-    busy = true;
-    try {
-      var f = await find(), x = await D.read(f.id), b = await CH.Book.open(x.buf, JSZip), res = fn(b), out = await b.save(), chk = await CH.Book.open(out, JSZip); CH.read(chk);
-      var st = stamp(); await D.writePath(CFG.BACKUP_FOLDER + '/' + st.slice(0, 8) + '/' + st + '_' + CFG.FILE, x.buf);
-      if ((await D.meta(f.id)).eTag !== x.eTag) throw new Error('CHANGED');
-      var m = await D.write(f.id, out, CFG.FILE); use(chk, f.id, m.eTag); keepNew(true); return res;
-    } catch (e) { if (e.message === 'MOVED' || e.message === 'CHANGED') { try { await pull(true); } catch (y) { } } throw e; } finally { busy = false; }
-  }
+  function typing() { var a = document.activeElement; return !!(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)); }
 
   /* ── 거르기와 정렬 ── */
   var col = new Intl.Collator('ko', { numeric: true });
@@ -80,7 +166,7 @@
   }
   function count(k) {
     var n = {}, l; X.rows.forEach(function (r) { vals(r, k).forEach(function (v) { n[v] = (n[v] || 0) + 1; }); });
-    if (k === 'grade') l = gradeList().filter(function (v) { return n[v]; }); else { l = Object.keys(n).filter(function (v) { return v !== ''; }); l.sort(k === 'birth' || k === 'decade' || k === 'legion' ? col.compare : function (a, b) { return n[b] - n[a] || col.compare(a, b); }); }
+    if (k === 'grade') l = gradeList().filter(function (v) { return n[v]; }); else { l = Object.keys(n).filter(function (v) { return v !== ''; }); l.sort(k === 'birth' || k === 'decade' || k === 'legion' || k === 'job' ? col.compare : function (a, b) { return n[b] - n[a] || col.compare(a, b); }); }
     if (n['']) l.push(''); return l.map(function (v) { return [v, n[v]]; });
   }
 
@@ -101,7 +187,8 @@
   function rowHtml(r, i) {
     return '<tr data-i="' + i + '" tabindex="0"><td class="c0">' + (i + 1) + '</td>' + X.cols.map(function (c) { return '<td class="' + ({ name: 'cn', tag: 'ct', birth: 'cb' }[c.k] || '') + '"' + (c.k === 'name' ? ' style="left:' + cw.no + 'px"' : '') + '>' + hl(cell(r, c.k)) + '</td>'; }).join('') + '</tr>';
   }
-  function list() {
+  function list(stay) {
+    var oldShown = shown, oldTop = $('#tbl').scrollTop;
     var w = Q.split(/\s+/).map(nz).filter(Boolean); view = order(X.rows.filter(function (r) { return match(r) && w.every(function (x) { return finds(r, x); }); }), U.s, U.d); shown = 0;
     var tn = (F.tag || []).length, nf = Object.keys(F).reduce(function (n, k) { return n + F[k].length; }, 0) - tn;
     $('#cnt').textContent = view.length === X.rows.length ? view.length + '명' : view.length + '명 / 전체 ' + X.rows.length + '명';
@@ -115,7 +202,7 @@
     box.innerHTML = '<table style="width:' + sum + 'px"><colgroup><col style="width:' + cw.no + 'px">' + cw.map(function (w, i) { return i === cw.length - 1 ? '<col>' : '<col style="width:' + w + 'px">'; }).join('') + '</colgroup><thead><tr><th class="c0"><span>순번</span></th>' + X.cols.map(function (c) {
       var on = U.s === c.k, can = SORTS.indexOf(c.k) >= 0; return '<th class="' + (c.k === 'name' ? 'cn' : '') + '"' + (c.k === 'name' ? ' style="left:' + cw.no + 'px"' : '') + (on ? ' aria-sort="' + (U.d > 0 ? 'ascending' : 'descending') + '"' : '') + '>' + (can ? '<button data-s="' + c.k + '"' + (on ? ' class="on"' : '') + '>' + E(c.h) + (on ? (U.d > 0 ? ' ↑' : ' ↓') : '') + '</button>' : '<span>' + E(c.h) + '</span>') + '</th>';
     }).join('') + '</tr></thead><tbody></tbody></table>';
-    more(); box.scrollLeft = left; box.scrollTop = 0;
+    more(); if (stay === true) while (shown < oldShown && shown < view.length) more(); box.scrollLeft = left; box.scrollTop = stay === true ? oldTop : 0;
   }
   function more() { if (shown >= view.length) return; var to = Math.min(shown + 150, view.length), h = ''; for (var i = shown; i < to; i++) h += rowHtml(view[i], i); shown = to; $('#tbl tbody').insertAdjacentHTML('beforeend', h); }
   $('#tbl').addEventListener('scroll', function () { while (shown < view.length && this.scrollTop + this.clientHeight > this.scrollHeight - 1500) more(); }, { passive: true });
@@ -142,14 +229,10 @@
     s.onclick = function (e) { var t = e.target.closest('[data-t]'); if (t) only('tag', t.dataset.t); };
     $('#cl').onclick = function () { close(true); }; $('#ed').onclick = function () { if (!busy) form(r); };
     $('#sm').onclick = function () { if (busy) return; moving = r; var z = seatOf(r); $('#layer2').innerHTML = ''; close(); if (z && z.g) LG = z.g; tab(4); };
-    $('#so2').onclick = function () { if (busy || !confirm('「' + r.name + '」을(를) 이 자리에서 뺄까요?\n캐릭터는 명단에 그대로 남습니다.')) return; run(s, function (b) { CH.edit(b, r, mix(r, out(r))); }, '「' + r.name + '」 자리를 비웠습니다', $('#so2'), '비우는 중…'); };
-    $('#rm').onclick = function () { if (busy || !confirm('「' + r.name + '」을(를) 명단에서 지울까요?\n엑셀에서도 그 줄이 지워집니다.')) return; run(s, function (b) { CH.del(b, r); }, '「' + r.name + '」을(를) 지웠습니다', $('#rm'), '지우는 중…'); };
+    $('#so2').onclick = function () { if (busy || !confirm('「' + r.name + '」을(를) 이 자리에서 뺄까요?\n캐릭터는 명단에 그대로 남습니다.')) return; run(s, { n: r.name, ops: [{ t: 'edit', o: r, p: out(r) }] }, '「' + r.name + '」 자리를 비웠습니다'); };
+    $('#rm').onclick = function () { if (busy || !confirm('「' + r.name + '」을(를) 명단에서 지울까요?\n엑셀에서도 그 줄이 지워집니다.')) return; run(s, { n: r.name, ops: [{ t: 'del', o: r }] }, '「' + r.name + '」을(를) 지웠습니다'); };
   }
-  async function run(s, fn, ok, btn, ing) {
-    var bs = s.querySelectorAll('.foot button'), t = btn.textContent; bs.forEach(function (b) { b.disabled = true; }); btn.textContent = ing; s.querySelector('.err').textContent = '';
-    try { await commit(fn); close(); toast(ok); return true; }
-    catch (e) { bs.forEach(function (b) { b.disabled = false; }); btn.textContent = t; s.querySelector('.err').textContent = e.message === 'OFFLINE' ? '인터넷에 연결되지 않아 저장하지 못했습니다.' : say(e); if (e.message === 'LOGIN_REQUIRED') bans(); return false; }
-  }
+  function run(s, c, ok) { try { act(c); close(); toast(ok); return true; } catch (e) { s.querySelector('.err').textContent = say(e); if (e.message === 'LOGIN_REQUIRED') bans(); return false; } }
 
   /* ── 태그 둘러보기: 미리 지정한 묶음 + 그 밖에 쓰고 있는 태그 ── */
   function tagGroups() {
@@ -177,7 +260,7 @@
   };
 
   /* ── 군단 편제: 군단 1~19 · 조 1~7 · 자리 7. 1조장이 군단장을, 1군단장이 전단장을 겸함 ── */
-  var NG = CFG.LEGIONS || 19, NT = CFG.TEAMS || 7, LG = 0, seatMap = {}, lost = [], moving = null;
+  var NG = CFG.LEGIONS || 19, NT = CFG.TEAMS || 7, LG = 0, seatMap = {}, lost = [];
   function seats() { return G.filter(function (x) { return O.seats.indexOf(x) >= 0; }); }   // 자리 이름은 설정의 등급 순서대로
   function int(v) { return /^\d+$/.test(v || '') ? +v : 0; }
   /* 엑셀에 적힌 군단·조·등급이 어느 자리인지. 자리가 없으면 null, 맞지 않으면 {why} */
@@ -206,9 +289,7 @@
   /* 군단장·조장으로 적어 둔 사람을 더 낮은 자리에 넣을 때 한 번 물어봄 */
   function lower(r, g, t, p) { var to = p === 0 ? (t === 1 ? 2 : 1) : 0; return seatOf(r) || rung(r) <= to || confirm('「' + r.name + '」은(는) ' + r.grade + '(으)로 적혀 있습니다. ' + seatName(g, t, p) + ' 자리에 넣을까요?'); }
   function mix(r, p) { var o = {}, k; for (k in r) o[k] = r[k]; for (k in p) o[k] = p[k]; return o; }
-  /* 저장 직전 새로 받은 엑셀에서 그 자리에 다른 사람이 들어와 있지 않은지 확인 */
-  function sole(b, g, t, p) { var l = plan(CH.read(b).rows).m[key(g, t, p)]; if (!l || l.length !== 1) throw new Error('CHANGED'); }
-  function seatIn(b, list) { CH.ensure(b, ['legion', 'team', 'grade']); list.forEach(function (x) { CH.edit(b, x.r, mix(x.r, x.p)); }); }
+  var SEAT = ['legion', 'team', 'grade'];
 
   function mini(g) { var h = ''; for (var p = 0; p < 7; p++) for (var t = 1; t <= NT; t++) h += '<i' + (at(g, t, p).length ? ' class="f"' : '') + '></i>'; return '<span class="mini" aria-hidden="true">' + h + '</span>'; }
   function legions() {
@@ -260,17 +341,17 @@
     d(); $('#pq').oninput = d; $('#cl').onclick = function () { close(true); }; $('#nw').onclick = function () { if (!busy) form(null, put(g, t, p)); };
     $('#pl').onclick = function (e) {
       var b = e.target.closest('[data-i]'); if (!b || busy) return; var r = l[+b.dataset.i], w = where(r); if (!lower(r, g, t, p)) return; if (w && !confirm('「' + r.name + '」은(는) 지금 ' + w + '입니다. ' + seatName(g, t, p) + ' 자리로 옮길까요?')) return;
-      run(s, function (k) { seatIn(k, [{ r: r, p: put(g, t, p) }]); sole(k, g, t, p); }, '「' + r.name + '」 ' + seatName(g, t, p), $('#nw'), '넣는 중…');
+      run(s, { n: r.name, ens: SEAT, ops: [{ t: 'edit', o: r, p: put(g, t, p) }], sole: [[g, t, p]] }, '「' + r.name + '」 ' + seatName(g, t, p));
     };
   }
   /* 자리 옮기기. 사람이 있는 자리를 누르면 서로 바꿈 */
-  async function moveTo(g, t, p, l) {
+  function moveTo(g, t, p, l) {
     var r = moving, s = seatOf(r), o = l[0]; if (o && o.r === r.r) { moving = null; return legions(); }
     if (l.length > 1) return toast('두 명이 들어 있는 자리입니다. 먼저 한 명을 빼 주세요.');
     var swap = o && s && !s.why; if (!lower(r, g, t, p)) return; if (o && !confirm(swap ? '「' + r.name + '」과(와) 「' + o.name + '」의 자리를 서로 바꿀까요?' : '「' + o.name + '」을(를) 빼고 「' + r.name + '」을(를) 넣을까요?\n' + o.name + '은(는) 자리 없는 캐릭터가 됩니다.')) return;
-    $('#mv').innerHTML = '<div class="ban go"><span>저장하는 중…</span></div>';
-    try { await commit(function (b) { var L = [{ r: r, p: put(g, t, p) }]; if (o) L.push({ r: o, p: swap ? put(s.g, s.t, s.p) : out(o) }); seatIn(b, L); sole(b, g, t, p); if (swap) sole(b, s.g, s.t, s.p); }); moving = null; toast(swap ? '자리를 바꿨습니다' : '「' + r.name + '」 ' + seatName(g, t, p)); }
-    catch (e) { moving = null; toast(say(e)); if (e.message === 'LOGIN_REQUIRED') bans(); } legions();
+    var ops = [{ t: 'edit', o: r, p: put(g, t, p) }]; if (o) ops.push({ t: 'edit', o: o, p: swap ? put(s.g, s.t, s.p) : out(o) }); moving = null;
+    try { act({ n: r.name, ens: SEAT, ops: ops, sole: swap ? [[g, t, p], [s.g, s.t, s.p]] : [[g, t, p]] }); toast(swap ? '자리를 바꿨습니다' : '「' + r.name + '」 ' + seatName(g, t, p)); }
+    catch (e) { toast(say(e)); if (e.message === 'LOGIN_REQUIRED') bans(); } legions();
   }
 
   /* ── 추가와 수정 ── */
@@ -302,7 +383,7 @@
     function addNat(t) { nat = CH.nations(nat.concat(CH.nations(t)).join(',')); natNow(); hints('nation'); }
     function hints(k) {
       var e = s.querySelector('[data-g="' + k + '"]'), i = $('#f_' + k); if (!e) return; var q = nz(i.value.replace(/#/g, '')), all = count(k).map(function (x) { return x[0]; }).filter(function (x) { return x && (k !== 'tag' || v.tag.indexOf(x) < 0) && (k !== 'nation' || nat.indexOf(x) < 0); });
-      if (q) all = all.filter(function (x) { return nz(x).indexOf(q) >= 0 && nz(x) !== q; }); if (k === 'tag' && !q) all = []; else if (k === 'tag') { TS.forEach(function (g) { g.t.forEach(function (t) { if (nz(t).indexOf(q) >= 0 && nz(t) !== q && all.indexOf(t) < 0 && v.tag.indexOf(t) < 0) all.push(t); }); }); } e.innerHTML = all.slice(0, k === 'tag' ? 10 : 8).map(function (x) { return '<button class="chip" data-p="' + E(x) + '">' + E(show(x, k)) + '</button>'; }).join('');
+      if (q) all = all.filter(function (x) { return nz(x).indexOf(q) >= 0 && nz(x) !== q; }); if (k === 'tag' && !q) all = []; else if (k === 'tag') { TS.forEach(function (g) { g.t.forEach(function (t) { if (nz(t).indexOf(q) >= 0 && nz(t) !== q && all.indexOf(t) < 0 && v.tag.indexOf(t) < 0) all.push(t); }); }); } e.innerHTML = all.slice(0, k === 'tag' ? 10 : k === 'job' ? 40 : 8).map(function (x) { return '<button class="chip" data-p="' + E(x) + '">' + E(show(x, k)) + '</button>'; }).join('');
     }
     function addTag(t) { CH.tags('#' + t.replace(/[,#]+/g, '#')).forEach(function (x) { if (v.tag.indexOf(x) < 0) v.tag.push(x); }); tagsNow(); hints('tag'); }
     function collect() { var o = {}; cols.forEach(function (c) { if (c.k === 'grade') { o.grade = v.grade || ''; o.legion = v.legion || ''; o.team = v.team || ''; } else if (c.k === 'tag') { o.tag = v.tag.slice(); CH.tags(($('#f_tag').value.trim() ? '#' : '') + $('#f_tag').value.replace(/[,#]+/g, '#').trim()).forEach(function (x) { if (o.tag.indexOf(x) < 0) o.tag.push(x); }); } else if (c.k === 'nation') o.nation = CH.nations(nat.concat($('#f_nation').value).join(',')).join(', '); else o[c.k] = $('#f_' + c.k).value.trim(); }); return o; }
@@ -326,7 +407,8 @@
       if ((!old || old.name !== o.name) && X.rows.some(function (r) { return r.name === o.name; }) && !confirm('「' + o.name + '」이(가) 이미 명단에 있습니다. 그래도 저장할까요?')) return;
       var z = seatOf(o), oc = z && !z.why ? taken() : [], chg = !old || old.legion !== o.legion || old.team !== o.team || old.grade !== o.grade; if (!chg) oc = [];
       if (oc.length && !confirm(seatName(z.g, z.t, z.p) + '에 「' + oc.map(function (r) { return r.name; }).join('」, 「') + '」이(가) 있습니다.\n빼고 「' + o.name + '」을(를) 넣을까요? 빠진 캐릭터는 명단에 그대로 남습니다.')) return;
-      run(s, function (b) { CH.ensure(b, o.legion || o.team ? ['legion', 'team', 'grade'] : o.grade ? ['grade'] : []); oc.forEach(function (r) { CH.edit(b, r, mix(r, out(r))); }); if (old) CH.edit(b, old, o); else CH.add(b, o); if (chg && z && !z.why) sole(b, z.g, z.t, z.p); }, '「' + o.name + '」 저장했습니다', $('#sv'), '저장하는 중…');
+      var ops = oc.map(function (r) { return { t: 'edit', o: r, p: out(r) }; }); ops.push(old ? { t: 'edit', o: old, p: o } : { t: 'add', p: o });
+      run(s, { n: o.name, ens: o.legion || o.team ? SEAT : o.grade ? ['grade'] : [], ops: ops, sole: chg && z && !z.why ? [[z.g, z.t, z.p]] : null }, '「' + o.name + (old ? '」 고쳤습니다' : '」 추가했습니다'));
     };
     if (!old && matchMedia('(min-width: 760px)').matches) $('#f_name').focus();
   }
@@ -360,23 +442,23 @@
     var n = X.rows.filter(function (r) { return vals(r, k).indexOf(from) >= 0; }).length;
     var s = sheet('<h2>' + NAME[k] + ' 이름 바꾸기</h2><p class="p" style="padding:0 0 12px">' + (n ? '「' + E(show(from, k)) + '」인 ' + n + '명이 한꺼번에 바뀝니다. 이미 있는 이름을 적으면 하나로 합쳐집니다.' : '아직 이 ' + NAME[k] + '인 캐릭터는 없습니다.') + '</p><div class="fd"><input class="in" id="rn" value="' + E(from) + '" aria-label="새 이름" autocomplete="off"></div><div class="foot"><p class="err"></p><button class="main" id="sv">바꾸기</button><button class="plain" id="cl">취소</button></div>', '이름 바꾸기');
     $('#cl').onclick = function () { close(true); };
-    $('#sv').onclick = async function () {
+    $('#sv').onclick = function () {
       var to = $('#rn').value.trim(); if (k === 'tag') to = CH.tags(to ? '#' + to.replace(/#/g, '') : '')[0] || ''; if (!to) { s.querySelector('.err').textContent = '새 이름을 적어 주세요.'; return; } if (to === from) return close();
       if (k === 'grade' && orgAll().indexOf(from) >= 0 && orgAll().indexOf(to) >= 0) { s.querySelector('.err').textContent = '둘 다 군단 편제에 쓰는 이름이라 합칠 수 없습니다.'; return; }
       if (n && count(k).some(function (x) { return x[0] === to; }) && !confirm('「' + to + '」이(가) 이미 있습니다. 하나로 합칠까요?')) return;
-      if (n && !(await run(s, function (b) { CH.rename(b, k, from, to); }, n + '명을 「' + show(to, k) + '」(으)로 바꿨습니다', $('#sv'), '바꾸는 중…'))) return; if (!n) close();
+      if (k === 'grade' && W.length) { s.querySelector('.err').textContent = '앞의 저장이 끝난 뒤 다시 눌러 주세요.'; return; }
+      if (n && !run(s, { n: '「' + from + '」 이름 바꾸기', ops: [{ t: 'rename', k: k, from: from, to: to }] }, n + '명을 「' + show(to, k) + '」(으)로 바꿨습니다')) return; if (!n) close();
       if (k === 'tag' && TS.some(function (g) { return g.t.indexOf(from) >= 0; })) { TS.forEach(function (g) { g.t = g.t.map(function (t) { return t === from ? to : t; }).filter(function (t, i, a) { return a.indexOf(t) === i; }); }); keepGrades(); }
       if (k === 'grade') { if (O.top === from) O.top = to; if (O.legion === from) O.legion = to; O.seats = O.seats.map(function (x) { return x === from ? to : x; }); var i = G.indexOf(from), j = G.indexOf(to); if (i >= 0) { if (j >= 0) G.splice(i, 1); else G[i] = to; keepGrades(); } }
     };
   }
 
   /* ── 설정 ── */
-  var gq = Promise.resolve();
-  function keepGrades() { rev++; starName(); draw(); gq = gq.then(saveGrades).catch(function (e) { toast('설정을 원드라이브에 저장하지 못했습니다. ' + say(e)); }); }
+  function keepGrades() { touch(); draw(true); kick(); }
   function setting() {
     var g = gradeList(), n = {}; X.rows.forEach(function (r) { n[r.grade] = (n[r.grade] || 0) + 1; });
-    var tagHtml = '<div class="h2" style="padding-top:2px">태그 미리 지정하기</div><p class="p">여기 적어 두면 캐릭터를 등록하거나 수정할 때 둘러보고 고를 수 있습니다. 「외모」, 「성격」처럼 묶음을 나눠도 됩니다. 캐릭터에 새로 쓴 태그는 「새 태그」에 저절로 들어옵니다. 여기서 빼도 캐릭터에 붙은 태그는 그대로이고, 아직 쓰는 태그라면 다시 들어옵니다.</p>' + (TS.length ? '<div class="card">' + TS.map(function (x, i) {
-      return '<div class="tg"><div class="th"><b>' + E(x.n) + '</b>' + (x.t.length ? '<button data-gm="' + i + '">옮기기</button>' : '') + '<button data-gn="' + i + '">이름</button><button class="red" data-gx="' + i + '">묶음 빼기</button></div><div class="chips">' + x.t.map(function (t) { return '<button class="chip" data-tx="' + i + '" data-t="' + E(t) + '" aria-label="' + E(t) + ' 빼기">#' + E(t) + ' ×</button>'; }).join('') + '</div><input class="in" data-ti="' + i + '" placeholder="태그를 적고 엔터 (#안경 #장신처럼 여러 개도 됩니다)" aria-label="' + E(x.n) + '에 태그 추가" autocomplete="off" autocapitalize="off" enterkeyhint="done"></div>'; }).join('') + '</div>' : '') +
+    var tagHtml = '<div class="h2" style="padding-top:2px">태그 미리 지정하기</div><p class="p">여기 적어 두면 캐릭터를 등록하거나 수정할 때 둘러보고 고를 수 있습니다. 「외모」, 「성격」처럼 묶음을 나눠도 됩니다. 캐릭터에 새로 쓴 태그는 「새 태그」에 저절로 들어옵니다. ×를 누르면 그 태그를 지웁니다.</p>' + (TS.some(function (x) { return x.t.length; }) ? '<button class="pick" id="td" style="margin:0 0 12px">태그 정리 (옮기기 · 합치기 · 삭제)</button>' : '') + (TS.length ? '<div class="card">' + TS.map(function (x, i) {
+      return '<div class="tg"><div class="th"><b>' + E(x.n) + '</b><button data-gn="' + i + '">이름</button><button class="red" data-gx="' + i + '">묶음 빼기</button></div><div class="chips">' + x.t.map(function (t) { return '<button class="chip" data-tx="' + i + '" data-t="' + E(t) + '" aria-label="' + E(t) + ' 삭제">#' + E(t) + ' ×</button>'; }).join('') + '</div><input class="in" data-ti="' + i + '" placeholder="태그를 적고 엔터 (#안경 #장신처럼 여러 개도 됩니다)" aria-label="' + E(x.n) + '에 태그 추가" autocomplete="off" autocapitalize="off" enterkeyhint="done"></div>'; }).join('') + '</div>' : '') +
       '<div class="bar"><input class="in" id="gg" placeholder="새 묶음 이름 (예: 외모)" aria-label="새 묶음 이름" autocomplete="off"><button id="ga" style="min-height:46px;white-space:nowrap">묶음 추가</button></div>' + (count('tag').some(function (x) { return x[0] && !TS.some(function (g) { return g.t.indexOf(x[0]) >= 0; }); }) ? '<button class="pick" id="gi" style="margin-top:2px">지금 쓰고 있는 태그 한꺼번에 가져오기</button>' : '');
     $('#v3').innerHTML = tagHtml + '<div class="h2">등급</div><p class="p">위에 있을수록 높은 등급입니다. 이 순서로 정렬됩니다.</p><div class="card">' + g.map(function (x, i) { return '<div class="gr"><b>' + E(x) + '<small>' + (n[x] || 0) + '명</small></b><button data-u="' + i + '" aria-label="' + E(x) + ' 위로"' + (i ? '' : ' disabled') + '>▲</button><button data-d="' + i + '" aria-label="' + E(x) + ' 아래로"' + (i < g.length - 1 ? '' : ' disabled') + '>▼</button><button class="x" data-r="' + E(x) + '">바꾸기</button><button class="x red" data-x="' + E(x) + '">빼기</button></div>'; }).join('') + '</div>' +
       '<div class="bar"><input class="in" id="ng" placeholder="새 등급 이름" aria-label="새 등급 이름" autocomplete="off"><button id="na" style="min-height:46px;white-space:nowrap">등급 추가</button></div>' +
@@ -385,28 +467,73 @@
   }
   $('#v3').onclick = function (e) {
     var b = e.target.closest('button'), g, i; if (!b) return; var t = b.dataset;
-    if (b.id === 'lo') { if (confirm('연결을 끊고 이 기기에 저장된 명단도 지울까요?\n원드라이브의 엑셀은 그대로 있습니다.')) { D.logout(); TS = []; ['ch_data4', 'ch_grades', 'ch_tags', 'ch_org'].forEach(function (k) { localStorage.removeItem(k); }); X = { cols: [], rows: [] }; F = {}; G = CFG.GRADES.slice(); O = JSON.parse(JSON.stringify(CFG.ORG)); moving = null; bans(); draw(); } return; }
+    if (b.id === 'lo') { if (confirm((W.length ? '아직 안 올라간 내용이 ' + W.length + '건 있습니다. 끊으면 사라집니다.\n\n' : '') + '연결을 끊고 이 기기에 저장된 명단도 지울까요?\n원드라이브의 엑셀은 그대로 있습니다.')) { D.logout(); W = []; sent = null; keep(); dirty = false; known = false; mem = null; dropped = []; TS = []; ['ch_data5', 'ch_grades', 'ch_tags', 'ch_org', 'ch_sdirty'].forEach(function (k) { localStorage.removeItem(k); }); B = X = { cols: [], rows: [], head: 0 }; F = {}; G = CFG.GRADES.slice(); O = JSON.parse(JSON.stringify(CFG.ORG)); moving = null; bans(); draw(); } return; }
     if (!D.connected()) return toast('먼저 원드라이브에 연결해 주세요.');
     if (b.id === 'na') { var v = $('#ng').value.trim(); if (!v) return; if (gradeList().indexOf(v) >= 0) return toast('이미 있는 등급입니다.'); G = gradeList().concat(v); return keepGrades(); }
     if (b.id === 'ga') { var gn = $('#gg').value.trim(); if (!gn) return; if (TS.some(function (x) { return x.n === gn; })) return toast('이미 있는 묶음입니다.'); TS.push({ n: gn, t: [] }); keepGrades(); return $('[data-ti="' + (TS.length - 1) + '"]').focus(); }
     if (b.id === 'gi') { var u = tagGroups().filter(function (x) { return x.rest; })[0]; if (u) { TS.push({ n: TS.length ? '기타' + (TS.some(function (x) { return x.n === '기타'; }) ? ' ' + TS.length : '') : '태그', t: u.t }); keepGrades(); } return; }
-    if (t.gm !== undefined) return shift(+t.gm);
+    if (b.id === 'td') return tidy();
     if (t.gn !== undefined) { var nn = prompt('묶음 이름', TS[+t.gn].n); if (nn && nn.trim()) { TS[+t.gn].n = nn.trim(); keepGrades(); } return; }
-    if (t.gx !== undefined) { if (!TS[+t.gx].t.length || confirm('「' + TS[+t.gx].n + '」 묶음과 미리 지정한 태그 ' + TS[+t.gx].t.length + '개를 뺄까요?\n캐릭터에 붙은 태그는 그대로입니다.')) { TS.splice(+t.gx, 1); keepGrades(); } return; }
-    if (t.tx !== undefined) { TS[+t.tx].t = TS[+t.tx].t.filter(function (x) { return x !== t.t; }); return keepGrades(); }
+    if (t.gx !== undefined) return dropGroup(+t.gx);
+    if (t.tx !== undefined) { killTags([t.t]); return; }
     if (t.r !== undefined) return ren('grade', t.r);
     if (t.x !== undefined) { if (orgAll().indexOf(t.x) >= 0) return toast('군단 편제에 쓰는 등급이라 뺄 수 없습니다. 이름은 「바꾸기」로 바꿀 수 있습니다.'); if (X.rows.some(function (r) { return r.grade === t.x; })) return toast('이 등급인 캐릭터가 있어 뺄 수 없습니다. 「바꾸기」로 다른 등급에 합쳐 주세요.'); if (confirm('「' + t.x + '」 등급을 뺄까요?')) { G = G.filter(function (x) { return x !== t.x; }); keepGrades(); } return; }
     if (t.u !== undefined || t.d !== undefined) { g = gradeList(); i = t.u !== undefined ? +t.u - 1 : +t.d; var x = g[i]; g[i] = g[i + 1]; g[i + 1] = x; G = g; keepGrades(); }
   };
 
-  /* 태그 여러 개를 골라 다른 묶음으로 */
-  function shift(i) {
-    if (TS.length < 2) return toast('옮길 묶음이 없습니다. 아래에서 새 묶음을 먼저 만들어 주세요.');
-    var sel = [], s = sheet('<h2>「' + E(TS[i].n) + '」에서 옮기기</h2><p class="p" style="padding:0 0 10px">옮길 태그를 모두 고른 뒤, 아래에서 갈 묶음을 누르세요.</p><div class="chips" id="ms"></div><div class="foot"><div class="l pn" id="mc"></div><div class="chips" id="mg">' + TS.map(function (g, j) { return j === i ? '' : '<button class="chip go" data-j="' + j + '">' + E(g.n) + '</button>'; }).join('') + '</div><button class="plain" id="cl">닫기</button></div>', '태그 옮기기');
-    function d() { $('#ms').innerHTML = TS[i].t.map(function (t) { var on = sel.indexOf(t) >= 0; return '<button class="chip' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-t="' + E(t) + '">#' + E(t) + '</button>'; }).join(''); $('#mc').textContent = sel.length ? sel.length + '개를 어디로 옮길까요?' : '태그를 고르세요'; s.querySelectorAll('.go').forEach(function (b) { b.disabled = !sel.length; }); }
-    var src = TS[i], dst = TS.slice(); d(); $('#cl').onclick = function () { close(); };
-    $('#ms').onclick = function (e) { var b = e.target.closest('[data-t]'); if (b) { sel = flip(sel, b.dataset.t); d(); } };
-    $('#mg').onclick = function (e) { var b = e.target.closest('[data-j]'); if (!b || !sel.length) return; var to = dst[+b.dataset.j], a = TS.filter(function (g) { return g.n === src.n; })[0], z = TS.filter(function (g) { return g.n === to.n; })[0]; close(); if (!a || !z) return toast('그 사이 묶음이 바뀌었습니다. 다시 해 주세요.'); a.t = a.t.filter(function (t) { return sel.indexOf(t) < 0; }); sel.forEach(function (t) { if (z.t.indexOf(t) < 0) z.t.push(t); }); if (!a.t.length && a.n === NEW) TS.splice(TS.indexOf(a), 1); keepGrades(); toast(sel.length + '개를 「' + z.n + '」(으)로 옮겼습니다'); };
+  function users(l) { return X.rows.filter(function (r) { return (r.tag || []).some(function (t) { return l.indexOf(t) >= 0; }); }); }
+  function names(l) { return l.slice(0, 5).map(function (r) { return r.name; }).join(', ') + (l.length > 5 ? ' 외 ' + (l.length - 5) + '명' : ''); }
+  /* 태그 삭제: 목록과 캐릭터 양쪽에서. 쓰는 캐릭터가 있으면 먼저 물어봄 */
+  function killTags(l) {
+    var u = users(l), w = l.length === 1 ? '#' + l[0] : '고른 태그 ' + l.length + '개';
+    if (u.length && !confirm(u.length + '명이 ' + w + (l.length === 1 ? ' 태그' : '') + '를 달고 있습니다.\n(' + names(u) + ')\n\n삭제하시겠습니까? 이 캐릭터들에게서도 지워집니다.')) return false;
+    if (u.length) act({ n: w + ' 삭제', ops: l.map(function (t) { return { t: 'rename', k: 'tag', from: t, to: '' }; }) });
+    TS.forEach(function (g) { g.t = g.t.filter(function (t) { return l.indexOf(t) < 0; }); }); keepGrades(); toast(w + (u.length ? '를 ' + u.length + '명에게서 지웠습니다' : '를 지웠습니다')); return true;
+  }
+  /* 태그 정리: 여러 개 골라 옮기기, 합치기, 삭제 */
+  function tidy() {
+    var sel = [], mode = '', s = sheet('<h2>태그 정리</h2><p class="p" style="padding:0 0 10px">태그를 고른 뒤 아래에서 할 일을 누르세요.</p><input class="in" id="mq" type="search" placeholder="태그 찾기" aria-label="태그 찾기" autocomplete="off" autocapitalize="off"><div id="ms" style="padding-top:14px;min-height:24vh"></div><div class="foot"><p class="err"></p><div id="mf"></div><button class="plain" id="cl">닫기</button></div>', '태그 정리');
+    function cnt(t) { return users([t]).length; }
+    function tags() {
+      var top = s.scrollTop, q = nz($('#mq').value.replace(/#/g, ''));
+      $('#ms').innerHTML = tagGroups().map(function (g) { var l = g.t.filter(function (t) { return !q || nz(t).indexOf(q) >= 0; }); return l.length ? '<div class="fd"><div class="l">' + E(g.n) + '</div><div class="chips">' + l.map(function (t) { var on = sel.indexOf(t) >= 0; return '<button class="chip' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-t="' + E(t) + '">#' + E(t) + '<small>' + cnt(t) + '</small></button>'; }).join('') + '</div></div>' : ''; }).join('') || '<div class="empty">태그가 없습니다.</div>'; s.scrollTop = top;
+    }
+    function foot() {
+      var n = sel.length, h; s.querySelector('.err').textContent = '';
+      if (mode === 'move') h = '<div class="l pn">' + n + '개를 어디로 옮길까요?</div><div class="chips">' + TS.map(function (g, j) { return '<button class="chip" data-j="' + j + '">' + E(g.n) + '</button>'; }).join('') + '<button class="chip" data-j="new">+ 새 묶음</button></div>';
+      else if (mode === 'join') h = '<div class="l pn">어떤 이름으로 합칠까요?</div><div class="chips">' + sel.map(function (t) { return '<button class="chip" data-to="' + E(t) + '">#' + E(t) + '</button>'; }).join('') + '</div><div class="bar" style="margin:10px 0 0"><input class="in" id="mn" placeholder="다른 이름으로" aria-label="합칠 새 이름" autocomplete="off"><button id="mj" style="min-height:46px;white-space:nowrap">합치기</button></div>';
+      else h = '<div class="act3"><button data-m="move"' + (n ? '' : ' disabled') + '>옮기기</button><button data-m="join"' + (n > 1 ? '' : ' disabled') + '>합치기</button><button data-m="kill" class="red"' + (n ? '' : ' disabled') + '>삭제</button></div>' + '<div class="l pn" style="padding:8px 0 0;text-align:center">' + (n ? n + '개 고름' + (n === 1 ? ' · 합치려면 하나 더 고르세요' : '') : '고른 태그 없음') + '</div>';
+      $('#mf').innerHTML = h;
+    }
+    function done() { sel = []; mode = ''; tags(); foot(); }
+    function join(to) {
+      to = CH.tags('#' + String(to).replace(/#/g, ''))[0] || ''; if (!to) { s.querySelector('.err').textContent = '합칠 이름을 적어 주세요.'; return; }
+      var from = sel.filter(function (t) { return t !== to; }), u = users(from); if (!confirm(sel.map(function (t) { return '#' + t; }).join(', ') + '\n→ #' + to + ' 하나로 합칠까요?\n\n' + (u.length ? u.length + '명의 태그가 바뀝니다. (' + names(u) + ')' : '달고 있는 캐릭터는 없습니다.'))) return;
+      if (u.length) act({ n: '#' + to + ' 합치기', ops: from.map(function (t) { return { t: 'rename', k: 'tag', from: t, to: to }; }) });
+      TS.forEach(function (g) { g.t = g.t.filter(function (t) { return from.indexOf(t) < 0; }); });
+      if (!TS.some(function (g) { return g.t.indexOf(to) >= 0; })) { var h = TS.filter(function (g) { return g.n === home; })[0] || TS[0]; if (h) h.t.push(to); }
+      keepGrades(); toast('#' + to + ' 하나로 합쳤습니다'); done();
+    }
+    var home = null; tags(); foot(); $('#mq').oninput = tags; $('#cl').onclick = function () { if (mode) { mode = ''; foot(); } else close(); };
+    $('#ms').onclick = function (e) { var b = e.target.closest('[data-t]'); if (!b) return; sel = flip(sel, b.dataset.t); mode = ''; var g = TS.filter(function (x) { return x.t.indexOf(sel[0]) >= 0; })[0]; home = g ? g.n : null; tags(); foot(); };
+    $('#mf').onclick = function (e) {
+      var b = e.target.closest('button'); if (!b) return; var d = b.dataset;
+      if (d.m === 'kill') { if (killTags(sel.slice())) done(); return; } if (d.m) { mode = d.m; return foot(); }
+      if (d.to !== undefined) return join(d.to); if (b.id === 'mj') return join($('#mn').value);
+      if (d.j !== undefined) {
+        var z; if (d.j === 'new') { var nm = (prompt('새 묶음 이름') || '').trim(); if (!nm) return; z = TS.filter(function (g) { return g.n === nm; })[0]; if (!z) TS.push(z = { n: nm, t: [] }); } else z = TS[+d.j];
+        TS.forEach(function (g) { if (g !== z) g.t = g.t.filter(function (t) { return sel.indexOf(t) < 0; }); }); sel.forEach(function (t) { if (z.t.indexOf(t) < 0) z.t.push(t); }); TS = TS.filter(function (g) { return g.t.length || g.n !== NEW; }); var n = sel.length; keepGrades(); toast(n + '개를 「' + z.n + '」(으)로 옮겼습니다'); done();
+      }
+    };
+    $('#mf').onkeydown = function (e) { if (e.key === 'Enter' && e.target.id === 'mn' && !e.isComposing && e.keyCode !== 229) join(e.target.value); };
+  }
+  /* 묶음 빼기: 태그를 남길지 같이 지울지 고름 */
+  function dropGroup(i) {
+    var g = TS[i]; if (!g.t.length) { TS.splice(i, 1); return keepGrades(); } var u = users(g.t);
+    var s = sheet('<h2>「' + E(g.n) + '」 묶음 빼기</h2><p class="p" style="padding:0 0 12px">태그 ' + g.t.length + '개가 들어 있고, ' + (u.length ? u.length + '명이 이 태그들을 달고 있습니다. (' + E(names(u)) + ')' : '달고 있는 캐릭터는 없습니다.') + '</p><div class="foot">' + (g.n === NEW ? '' : '<button class="main" id="gk">묶음만 없애고 태그는 남기기</button>') + '<button class="plain red" id="gd">태그까지 모두 삭제</button><button class="plain" id="cl">취소</button></div>', '묶음 빼기');
+    $('#cl').onclick = function () { close(); };
+    if ($('#gk')) $('#gk').onclick = function () { close(); var z = TS.filter(function (x) { return x.n === NEW; })[0]; if (!z) TS.push(z = { n: NEW, t: [] }); g.t.forEach(function (t) { if (z.t.indexOf(t) < 0) z.t.push(t); }); TS = TS.filter(function (x) { return x.n !== g.n; }); keepGrades(); toast('태그는 「' + NEW + '」로 옮겨 뒀습니다'); };
+    $('#gd').onclick = function () { if (!killTags(g.t.slice())) return; close(); TS = TS.filter(function (x) { return x.n !== g.n; }); keepGrades(); };
   }
   /* 한 줄에 하나씩 적은 글을 붙여넣으면 쉼표로 바꿔 읽음 */
   function lines(e) { var t = e.clipboardData && e.clipboardData.getData('text') || ''; if (!/[\r\n]/.test(t.trim())) return ''; e.preventDefault(); return t.split(/[\r\n]+/).map(function (x) { return x.replace(/^\s*[-•*·]\s*/, '').trim(); }).filter(Boolean).join(','); }
@@ -422,27 +549,31 @@
   };
 
   /* ── 전체 ── */
-  function draw() { if (tabNow === 1) list(); else if (tabNow === 2) stats(); else if (tabNow === 4) legions(); else setting(); }
+  function draw(stay) { if (tabNow === 1) list(stay); else if (tabNow === 2) stats(); else if (tabNow === 4) legions(); else setting(); }
   function tab(n) { if (n !== 4) moving = null; tabNow = n; document.body.classList.toggle('t1', n === 1); document.body.classList.toggle('t4', n === 4); [1, 2, 3, 4].forEach(function (i) { $('#v' + i).hidden = i !== n; $('#t' + i).classList.toggle('on', i === n); $('#t' + i).setAttribute('aria-current', i === n ? 'page' : 'false'); }); $('#add').hidden = n === 3; draw(); scrollTo(0, 0); }
   [1, 2, 3, 4].forEach(function (i) { $('#t' + i).onclick = function () { tab(i); }; });
   function bans(err) {
     var c = D.connected(), h = ''; $('#ref').hidden = !c; $('#add').style.display = c ? '' : 'none';
-    if (!c) h = '<div class="ban"><span>원드라이브에 연결하면 명단 엑셀을 읽어옵니다.</span><button id="lg">연결</button></div>'; if (err) h += '<div class="ban"><span>' + E(err) + '</span><button id="rt">다시</button></div>';
-    $('#bans').innerHTML = h; if ($('#lg')) $('#lg').onclick = function () { D.login(); }; if ($('#rt')) $('#rt').onclick = function () { sync(true); };
+    if (!c) h = '<div class="ban"><span>원드라이브에 연결하면 명단 엑셀을 읽어옵니다.</span><button id="lg">연결</button></div>'; if (dropped.length) h += '<div class="ban"><span>그 사이 엑셀이 바뀌어 저장하지 않은 것이 있습니다: ' + E(dropped.join(', ')) + '. 확인하고 다시 해 주세요.</span><button id="dk">확인</button></div>'; if (err) h += '<div class="ban"><span>' + E(err) + '</span><button id="rt">다시</button></div>';
+    $('#bans').innerHTML = h; if ($('#lg')) $('#lg').onclick = function () { D.login(); }; if ($('#rt')) $('#rt').onclick = function () { sync(true); }; if ($('#dk')) $('#dk').onclick = function () { dropped = []; bans(); };
   }
   var ing = null;
   function sync(force) {
-    if (ing || busy || !D.connected()) return ing; $('#ref').textContent = '읽는 중…';
+    if (ing || !D.connected()) return ing; $('#ref').textContent = '읽는 중…';
     ing = (async function () {
-      try { var ok = false, org = false; await gq; try { org = await pullGrades(); ok = true; } catch (e) { if (e.message === 'LOGIN_REQUIRED') throw e; } var ch = await pull(force || org); if (!ch && ok) draw(); if (ok) keepNew(false); bans(); if (force) toast(ch ? '엑셀을 새로 읽었습니다' : '바뀐 내용이 없습니다'); }
-      catch (e) { bans(e.message === 'LOGIN_REQUIRED' ? '' : say(e)); }
+      try {
+        if (W.length || dirty) { kick(0); await new Promise(function (ok) { setTimeout(ok, 30); }); }
+        var ch = await chain(async function () { var ok = false, org = false; if (state === 'wait' && !force) return false; try { org = await pullGrades(); ok = true; } catch (e) { if (e.message === 'LOGIN_REQUIRED') throw e; } var c = await pull(force || org); if (ok && !typing()) draw(true); return c; });
+        if (state !== 'wait') bans(); if (known && fresh().length) kick(); if (force) toast(ch ? '엑셀을 새로 읽었습니다' : '바뀐 내용이 없습니다');
+      } catch (e) { bans(e.message === 'LOGIN_REQUIRED' ? '' : say(e)); }
       $('#ref').textContent = '새로 읽기'; ing = null;
     })(); return ing;
   }
   $('#ref').onclick = function () { sync(true); };
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && !$('#layer').innerHTML && !$('#layer2').innerHTML && !(document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName))) sync(); });
+  addEventListener('online', function () { if (W.length || dirty) kick(0); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) { if (timer && (W.length || dirty)) kick(0); return; } if (W.length || dirty) kick(0); if (!document.hidden && !$('#layer').innerHTML && !$('#layer2').innerHTML && !(document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName))) sync(); });
   (async function () {
-    bans(); tab(1); var err = null; try { await D.finishLogin(); } catch (e) { err = say(e); } bans(err); if (!err) sync();
+    ['ch_data', 'ch_data3', 'ch_data4'].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { } }); if (load(QK)) adopt(); else look4(); bans(); tab(1); var err = null; try { await D.finishLogin(); } catch (e) { err = say(e); } bans(err); if (!err) sync();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () { });
   })();
 })();

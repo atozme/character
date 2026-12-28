@@ -44,7 +44,7 @@
     o = o || {}; var t = await token(), r;
     var h = { Authorization: 'Bearer ' + t }; if (o.type) h['Content-Type'] = o.type;
     try { r = await fetch(GRAPH + path, { method: o.method || 'GET', headers: h, body: o.body, cache: 'no-store' }); } catch (e) { throw new Error('OFFLINE'); }
-    if (NAS && r.status >= 502) { var j = {}; try { j = await r.json(); } catch (e) { } throw new Error(j.error || '나스가 원드라이브에 연결하지 못했습니다.'); }
+    if (NAS && r.status >= 502) { var j = {}; try { j = await r.json(); } catch (e) { } throw Object.assign(new Error(j.error || '나스가 원드라이브에 연결하지 못했습니다.'), { unsure: true }); }
     if (r.status === 401) { localStorage.removeItem(LS); throw new Error('LOGIN_REQUIRED'); }
     if (r.status === 403) throw new Error('원드라이브에 쓸 권한이 없습니다. 다시 연결해 주세요.');
     return r;
@@ -61,9 +61,9 @@
     }
     return out.filter(function (f) { return f.file; }).map(function (f) { return { id: f.id, name: f.name, key: f.name.normalize('NFC'), eTag: f.eTag }; });
   }
-  async function meta(id) { var r = await graph('/me/drive/items/' + id); if (!r.ok) throw new Error('파일 정보를 읽지 못했습니다 (' + r.status + ')'); return r.json(); }
-  async function read(id) {
-    var m = await meta(id), url = NAS ? null : m['@microsoft.graph.downloadUrl'] || m['@content.downloadUrl'], f = null;
+  async function meta(id) { var r = await graph('/me/drive/items/' + id); if (!r.ok) throw Object.assign(new Error('파일 정보를 읽지 못했습니다 (' + r.status + ')'), { status: r.status }); return r.json(); }
+  async function read(id, m) {
+    m = m || await meta(id); var url = NAS ? null : m['@microsoft.graph.downloadUrl'] || m['@content.downloadUrl'], f = null;
     if (url) { try { f = await fetch(url, { cache: 'no-store' }); if (!f.ok) f = null; } catch (e) { f = null; } }
     if (!f) { f = await graph('/me/drive/items/' + id + '/content'); if (!f.ok) throw new Error(m.name + '을(를) 내려받지 못했습니다 (' + f.status + ')'); }
     return { buf: await f.arrayBuffer(), eTag: m.eTag, name: m.name, id: id };

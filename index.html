@@ -28,6 +28,8 @@ button { background: none; border: none; cursor: pointer; }
 .wrap { max-width: 1080px; margin: 0 auto; }
 .top { display: flex; align-items: center; justify-content: space-between; padding: 6px 2px 10px; }
 .top h1 { font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
+#ss { font-size: 13px; font-weight: 600; color: var(--sub); margin-left: 10px; letter-spacing: 0; vertical-align: 3px; white-space: nowrap; } #ss.w { color: var(--warn); }
+.act3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; } .act3 button { min-height: 48px; border-radius: 13px; background: var(--chip); font-weight: 700; } .act3 button:disabled { opacity: .4; }
 .top button { font-size: 14px; color: var(--sub); min-height: 44px; padding: 0 6px; }
 .ban { display: flex; align-items: center; gap: 10px; background: var(--warnbg); color: var(--warn); border-radius: 14px; padding: 11px 14px; margin-bottom: 12px; font-size: 14.5px; }
 .ban span { flex: 1; } .ban button { font-weight: 700; min-height: 40px; padding: 0 6px; white-space: nowrap; }
@@ -110,7 +112,7 @@ body.t4 { height: 100vh; height: 100dvh; overflow: hidden; padding-bottom: calc(
 </head>
 <body>
 <div class="wrap">
-  <div class="top"><h1>캐릭터</h1><span><button id="ref">새로 읽기</button><button id="add">+ 추가</button></span></div>
+  <div class="top"><h1>캐릭터<small id="ss" role="status"></small></h1><span><button id="ref">새로 읽기</button><button id="add">+ 추가</button></span></div>
   <div id="bans"></div>
   <section id="v1">
     <div class="find"><input class="in" id="q" type="search" placeholder="이름, 비고, 태그 등 아무거나 찾기" aria-label="찾기" autocomplete="off" autocorrect="off" enterkeyhint="search"><button id="qx" aria-label="지우기" hidden>×</button></div>

@@ -214,9 +214,10 @@
   function read(b) {
     var L = layout(b), out = [], e = lastRow(b, L);
     for (var r = L.row + 1; r <= e; r++) { var o = readRow(b, L, r); if (L.cols.some(function (c) { return o[c.k].length; })) out.push(o); }
-    return { cols: L.cols.map(function (c) { return { k: c.k, h: c.h }; }), rows: out };
+    return { cols: L.cols.map(function (c) { return { k: c.k, h: c.h }; }), rows: out, head: L.row };
   }
-  function same(L, a, x) { return L.cols.every(function (c) { return String(c.k === 'tag' ? tagText(a[c.k] || []) : a[c.k] || '') === String(c.k === 'tag' ? tagText(x[c.k] || []) : x[c.k] || ''); }); }
+  function same(L, a, x) { return eq(L.cols, a, x); }
+  function eq(cols, a, x) { return cols.every(function (c) { return String(c.k === 'tag' ? tagText(a[c.k] || []) : a[c.k] || '') === String(c.k === 'tag' ? tagText(x[c.k] || []) : x[c.k] || ''); }); }
   /* 화면에서 본 그 사람을 다시 찾음. 그 사이 줄이 밀렸어도 내용으로 찾고, 내용이 바뀌었으면 멈춤 */
   function locate(b, L, old) {
     if (b.row(old.r) && old.r > L.row && same(L, readRow(b, L, old.r), old)) return old.r;
@@ -224,6 +225,14 @@
     throw new Error('MOVED');
   }
   function toCell(k, v) { if (k === 'tag') return tagText(v || []) || null; v = text(v); if (!v) return null; return /^\d{1,15}$/.test(v) && (k === 'birth' || k === 'legion' || k === 'team') ? Number(v) : v; }
+  /* 엑셀에 적었다가 다시 읽으면 어떤 값이 되는지 */
+  function clean(k, v) { if (k === 'tag') return tags(tagText(v || [])); v = toCell(k, v); return v === null ? '' : k === 'grade' ? grade(v) : k === 'legion' || k === 'team' ? num(v) : text(v); }
+  /* 값 하나를 바꾼 결과. 해당 없으면 null */
+  function swap(k, v, from, to) {
+    if (k === 'tag') { if ((v || []).indexOf(from) < 0) return null; to = tags('#' + String(to || '').replace(/#/g, ''))[0] || ''; return tags(tagText(v.map(function (t) { return t === from ? to : t; }).filter(Boolean))); }
+    if (k === 'nation') { var l = nations(v); return l.indexOf(from) < 0 ? null : nations(l.map(function (x) { return x === from ? text(to) : x; }).join(',')).join(', '); }
+    return (v || '') === from ? text(to) : null;
+  }
   function put(b, L, r, p, old, styles) {
     L.cols.forEach(function (c) {
       if (p[c.k] === undefined) return;
@@ -264,6 +273,6 @@
     }
     return n;
   }
-  var api = { Book: Book, read: read, ensure: ensure, add: add, edit: edit, del: del, rename: rename, nations: nations, stars: stars, tags: tags, tagText: tagText, text: text };
+  var api = { eq: eq, clean: clean, swap: swap, Book: Book, read: read, ensure: ensure, add: add, edit: edit, del: del, rename: rename, nations: nations, stars: stars, tags: tags, tagText: tagText, text: text };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CH = api;
 })(typeof window !== 'undefined' ? window : this);
