@@ -235,16 +235,19 @@
   /* 칸 너비: 내용 길이에 맞추되 너무 길면 줄임 */
   function em(t) { var n = 0; t = String(t || ''); for (var i = 0; i < t.length; i++) n += t.charCodeAt(i) > 0x2e7f ? 1 : 0.58; return n; }
   function cell(r, k) { return k === 'tag' ? CH.tagText(r.tag || []) : (k === 'legion' || k === 'team') && r[k] ? show(r[k], k) : String(r[k] || '').replace(/\s*\n\s*/g, ' / '); }
+  /* 화면에 보이는 칸 순서. 엑셀의 칸 순서는 그대로 두고, 여기 없는 칸은 뒤에 붙임 */
+  var SHOW = ['name', 'birth', 'job', 'nation', 'tag', 'note', 'legion', 'team', 'grade'], vfor = null, vcol = [];
+  function vis() { if (vfor !== X.cols) { vfor = X.cols; vcol = SHOW.map(function (k) { return X.cols.filter(function (c) { return c.k === k; })[0]; }).filter(Boolean); vcol = vcol.concat(X.cols.filter(function (c) { return vcol.indexOf(c) < 0; })); } return vcol; }
   var pen = document.createElement('canvas').getContext('2d'), wkey = null, wfor = null;
   function widths() {
     var wide = matchMedia('(min-width: 700px)').matches, cs = getComputedStyle($('#tbl')), f = matchMedia('(min-width: 760px)').matches ? 14.5 : 13.5, k = wide + '|' + f; if (wkey === k && wfor === X.rows) return; wkey = k; wfor = X.rows;
-    var cap = wide ? { note: 60, tag: 60 } : { name: 7.5, note: 24, tag: 34, nation: 12, job: 16 }, fam = cs.fontFamily;
+    var cap = wide ? { note: 60, tag: 28 } : { name: 7.5, note: 24, tag: 18, nation: 12, job: 16 }, fam = cs.fontFamily;
     function len(t, b) { pen.font = (b ? '700 ' : '400 ') + f + 'px ' + fam; return pen.measureText(t).width; }
-    cw = X.cols.map(function (c) { var m = 0, seen = {}; X.rows.forEach(function (r) { var t = cell(r, c.k); if (c.k === 'name' && mark2(r)) { m = Math.max(m, len(t, true) + len(' ' + mark2(r)) * .85 + 4); return; } if (t && !seen[t]) { seen[t] = 1; m = Math.max(m, len(t, c.k === 'name')); } }); if (cap[c.k]) m = Math.min(m, cap[c.k] * f); return Math.ceil(Math.max(m, len(c.h + ' ↑', true))) + (c.k === 'birth' ? 25 : 20); });
+    cw = vis().map(function (c) { var m = 0, seen = {}; X.rows.forEach(function (r) { var t = cell(r, c.k); if (c.k === 'name' && mark2(r)) { m = Math.max(m, len(t, true) + len(' ' + mark2(r)) * .85 + 4); return; } if (t && !seen[t]) { seen[t] = 1; m = Math.max(m, len(t, c.k === 'name')); } }); if (cap[c.k]) m = Math.min(m, cap[c.k] * f); return Math.ceil(Math.max(m, len(c.h + ' ↑', true))) + (c.k === 'birth' ? 25 : 20); });
     cw.no = Math.max(42, Math.ceil(String(Math.max(X.rows.length, 10)).length * f * 0.62 + 17));
   }
   function rowHtml(r, i) {
-    return '<tr data-i="' + i + '" tabindex="0"><td class="c0">' + (i + 1) + '</td>' + X.cols.map(function (c) { return '<td class="' + ({ name: 'cn', tag: 'ct', birth: 'cb' }[c.k] || '') + '"' + (c.k === 'name' ? ' style="left:' + cw.no + 'px"' : '') + '>' + (c.k === 'name' ? nm(r, true) : hl(cell(r, c.k))) + '</td>'; }).join('') + '</tr>';
+    return '<tr data-i="' + i + '" tabindex="0"><td class="c0">' + (i + 1) + '</td>' + vis().map(function (c) { return '<td class="' + ({ name: 'cn', tag: 'ct', birth: 'cb' }[c.k] || '') + '"' + (c.k === 'name' ? ' style="left:' + cw.no + 'px"' : '') + '>' + (c.k === 'name' ? nm(r, true) : hl(cell(r, c.k))) + '</td>'; }).join('') + '</tr>';
   }
   function list(stay) {
     var oldShown = shown, oldTop = $('#tbl').scrollTop;
@@ -254,11 +257,11 @@
     $('#fl').textContent = nf ? '조건 ' + nf : '조건'; $('#fl').classList.toggle('on', !!nf); $('#tf').textContent = tn ? '태그 ' + tn : '태그'; $('#tf').classList.toggle('on', !!tn);
     $('#so').innerHTML = SORTS.map(function (k) { return '<option value="' + k + '"' + (k === U.s ? ' selected' : '') + '>' + (k === 'file' ? '엑셀 순서' : k === 'job' ? '기본순' : k === 'legion' ? '군단순' : NAME[k] + '순') + '</option>'; }).join('');
     $('#dir').textContent = U.d > 0 ? '↑' : '↓'; $('#dir').setAttribute('aria-label', U.d > 0 ? '거꾸로 정렬하기' : '원래 방향으로 정렬하기');
-    $('#act').innerHTML = Object.keys(F).map(function (k) { return F[k].map(function (v) { return '<button class="chip on" data-k="' + k + '" data-v="' + E(v) + '">' + E((v === '' ? NAME[k === 'decade' ? 'birth' : k] + ' ' : '') + show(v, k)) + ' ×</button>'; }).join(''); }).join('') + (nf + tn > 1 ? '<button class="chip" data-all="1">모두 풀기</button>' : '');
+    $('#act').innerHTML = (trail.length ? '<button class="chip bk" data-bk="1">‹ 돌아가기</button>' : '') + Object.keys(F).map(function (k) { return F[k].map(function (v) { return '<button class="chip on" data-k="' + k + '" data-v="' + E(v) + '">' + E((v === '' ? NAME[k === 'decade' ? 'birth' : k] + ' ' : '') + show(v, k)) + ' ×</button>'; }).join(''); }).join('') + (nf + tn > 1 ? '<button class="chip" data-all="1">모두 풀기</button>' : '');
     var box = $('#tbl'), left = box.scrollLeft;
     if (!view.length) { box.innerHTML = '<div class="empty">' + (X.rows.length ? '맞는 캐릭터가 없습니다.' : D.connected() ? '명단이 비어 있습니다.\n위의 「+ 추가」로 첫 캐릭터를 넣어 보세요.' : '원드라이브에 연결하면 명단이 나옵니다.') + '</div>'; return; }
     widths(); var sum = cw.reduce(function (a, b) { return a + b; }, cw.no);
-    box.innerHTML = '<table style="width:' + sum + 'px"><colgroup><col style="width:' + cw.no + 'px">' + cw.map(function (w, i) { return '<col style="width:' + w + 'px">'; }).join('') + '</colgroup><thead><tr><th class="c0"><span>순번</span></th>' + X.cols.map(function (c) {
+    box.innerHTML = '<table style="width:' + sum + 'px"><colgroup><col style="width:' + cw.no + 'px">' + cw.map(function (w, i) { return '<col style="width:' + w + 'px">'; }).join('') + '</colgroup><thead><tr><th class="c0"><span>순번</span></th>' + vis().map(function (c) {
       var on = U.s === c.k, can = SORTS.indexOf(c.k) >= 0; return '<th class="' + (c.k === 'name' ? 'cn' : '') + '"' + (c.k === 'name' ? ' style="left:' + cw.no + 'px"' : '') + (on ? ' aria-sort="' + (U.d > 0 ? 'ascending' : 'descending') + '"' : '') + '>' + (can ? '<button data-s="' + c.k + '"' + (on ? ' class="on"' : '') + '>' + E(c.h) + (on ? (U.d > 0 ? ' ↑' : ' ↓') : '') + '</button>' : '<span>' + E(c.h) + '</span>') + '</th>';
     }).join('') + '</tr></thead><tbody></tbody></table>';
     more(); if (stay === true) while (shown < oldShown && shown < view.length) more(); box.scrollLeft = left; box.scrollTop = stay === true ? oldTop : 0;
@@ -269,23 +272,48 @@
   $('#qh').outerHTML = qbox('q'); var QS = seek('q', function () { Q = QS.val(); list(); });
   function sortBy(k) { if (U.s === k) U.d = -U.d; else { U.s = k; U.d = 1; } store('ch_ui2', U); list(); }
   $('#so').onchange = function () { U.s = this.value; U.d = 1; store('ch_ui2', U); list(); }; $('#dir').onclick = function () { U.d = -U.d; store('ch_ui2', U); list(); };
-  $('#act').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.all) F = {}; else F[b.dataset.k] = F[b.dataset.k].filter(function (v) { return v !== b.dataset.v; }); list(); };
-  $('#tbl').onclick = function (e) { var b = e.target.closest('[data-s]'); if (b) return sortBy(b.dataset.s); b = e.target.closest('tr[data-i]'); if (b) card(view[+b.dataset.i]); };
-  $('#tbl').onkeydown = function (e) { if (e.key === 'Enter' && e.target.dataset.i) card(view[+e.target.dataset.i]); };
-  function only(k, v) { F = {}; $('#layer2').innerHTML = ''; F[k] = [v]; Q = ''; QS.set(''); close(); tab(1); }
+  $('#act').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.bk) return goBack(); if (b.dataset.all) F = {}; else F[b.dataset.k] = F[b.dataset.k].filter(function (v) { return v !== b.dataset.v; }); list(); };
+  /* 표 좌우 밀기: 방향을 먼저 정하고, 좌우면 위아래를 멈추고 옆으로만 움직임 */
+  var slid = 0;
+  (function () {
+    var b = $('#tbl'), s = null, raf = 0; function mine() { return getComputedStyle(b).overflowX === 'hidden'; }
+    b.addEventListener('touchstart', function (e) { if (raf) { cancelAnimationFrame(raf); raf = 0; slid = Date.now(); } var t = e.touches[0]; s = e.touches.length === 1 && mine() ? { x: t.clientX, y: t.clientY, l: b.scrollLeft, d: '', v: 0, px: t.clientX, pt: e.timeStamp } : null; }, { passive: true });
+    b.addEventListener('touchmove', function (e) {
+      if (!s) return; if (e.touches.length > 1) { s = null; return; } var t = e.touches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
+      if (!s.d) { if (Math.abs(dx) < 7 && Math.abs(dy) < 7) return; s.d = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'; if (s.d === 'x') { s.x = t.clientX; dx = 0; } } if (s.d === 'y') { s = null; return; }
+      if (e.cancelable) e.preventDefault(); b.scrollLeft = s.l - dx; var dt = e.timeStamp - s.pt; if (dt > 0) { s.v = s.v * .4 + (s.px - t.clientX) / dt * .6; s.px = t.clientX; s.pt = e.timeStamp; }
+    }, { passive: false });
+    function end(e) { if (!s || s.d !== 'x') { s = null; return; } slid = Date.now(); var v = e.timeStamp - s.pt > 70 ? 0 : Math.max(-3.5, Math.min(3.5, s.v)), last = 0; s = null; if (Math.abs(v) < .08) return;
+      raf = requestAnimationFrame(function go(t) { var dt = last ? Math.min(34, t - last) : 16; last = t; var was = b.scrollLeft; b.scrollLeft = was + v * dt; v *= Math.pow(.9965, dt); raf = Math.abs(v) > .03 && (b.scrollLeft !== was || Math.abs(v * dt) < 1) ? requestAnimationFrame(go) : 0; }); }
+    b.addEventListener('touchend', end, { passive: true }); b.addEventListener('touchcancel', end, { passive: true });
+    b.addEventListener('wheel', function (e) { if (mine() && Math.abs(e.deltaX) > Math.abs(e.deltaY)) { e.preventDefault(); b.scrollLeft += e.deltaX; } }, { passive: false });   // 아이패드에 트랙패드를 연결했을 때
+  })();
+  $('#tbl').onclick = function (e) { if (Date.now() - slid < 350) return; var b = e.target.closest('[data-s]'); if (b) return sortBy(b.dataset.s); b = e.target.closest('tr[data-i]'); if (!b) return; var o = view[+b.dataset.i]; if (e.target.closest('td.ct') && (o.tag || []).length) return tagBox(o); card(o, view.slice()); };
+  $('#tbl').onkeydown = function (e) { if (e.key === 'Enter' && e.target.dataset.i) card(view[+e.target.dataset.i], view.slice()); };
+  /* 돌아가기: 태그 등을 눌러 다른 목록으로 가기 전의 검색, 조건, 정렬, 위치를 기억 */
+  var trail = [];
+  function leave() { trail.push({ t: tabNow, F: JSON.stringify(F), Q: Q, U: { s: U.s, d: U.d }, top: $('#tbl').scrollTop, left: $('#tbl').scrollLeft, n: shown, g: LG, y: $('#lg1').scrollTop, c: stat }); if (trail.length > 12) trail.shift(); }
+  function goBack() {
+    var p = trail.pop(); if (!p) return; F = JSON.parse(p.F); Q = p.Q; QS.set(Q); U = p.U; store('ch_ui2', U); LG = p.g; stat = p.c; tab(p.t);
+    if (p.t === 1) { while (shown < p.n && shown < view.length) more(); $('#tbl').scrollLeft = p.left; $('#tbl').scrollTop = p.top; } else if (p.t === 4) $('#lg1').scrollTop = p.y;
+  }
+  function only(k, v) { leave(); F = {}; $('#layer2').innerHTML = ''; F[k] = [v]; Q = ''; QS.set(''); close(); tab(1); }
 
   /* ── 겹쳐 뜨는 창 ── */
   var onClose = null;
   function sheet(h, name, guard) { $('#toast').hidden = true; $('#layer').innerHTML = '<div class="dim"><div class="sheet" role="dialog" aria-modal="true" aria-label="' + E(name) + '">' + h + '</div></div>'; onClose = guard || null; document.body.style.overflow = 'hidden'; $('.dim').onclick = function (e) { if (e.target === this) close(true); }; return $('.sheet'); }
   function close(ask) { if (!$('#layer').innerHTML) return; if (ask && busy) return; if (ask && onClose && !onClose()) return; $('#layer').innerHTML = ''; onClose = null; document.body.style.overflow = ''; }
-  document.addEventListener('keydown', function (e) { if (e.key !== 'Escape') return; if ($('#layer3').shut) return $('#layer3').shut(); if ($('#layer2').innerHTML) $('#layer2').innerHTML = ''; else close(true); });
+  document.addEventListener('keydown', function (e) { if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !$('#layer3').shut && !$('#layer2').innerHTML && !typing()) { var c = $('#layer .sheet'); if (c && c.step) { e.preventDefault(); return c.step(e.key === 'ArrowLeft' ? -1 : 1); } } if (e.key !== 'Escape') return; if ($('#layer3').shut) return $('#layer3').shut(); if ($('#layer2').innerHTML) $('#layer2').innerHTML = ''; else close(true); });
 
-  function card(r) {
-    replan(); var sw = where(r), L4 = tabNow === 4, ak = aka(r), mk = mark2(r), s = sheet('<h2>' + E(ak.n) + (mk ? ' <span class="id">' + E(mk) + '</span>' : '') + '</h2>' + (ak.a.length ? '<p class="ak">이명 ' + E(ak.a.join(', ')) + '</p>' : '') + (sw ? '<p class="st">' + E(sw) + '</p>' : '') + '<div id="ph"></div><dl>' + X.cols.filter(function (c) { return c.k !== 'name'; }).map(function (c) {
-      var v = c.k === 'tag' ? r.tag : r[c.k]; if (c.k === 'tag' && v.length) return '<dt>' + E(c.h) + '</dt><dd class="chips">' + v.map(function (t) { return '<button class="chip" data-t="' + E(t) + '">#' + E(t) + '</button>'; }).join('') + '</dd>';
+  /* 화면이 새로 읽혀도 같은 사람을 찾아감 */
+  function same2(o) { return X.rows.filter(function (r) { return r === o; })[0] || X.rows.filter(function (r) { return r.r === o.r && r.name === o.name; })[0] || X.rows.filter(function (r) { return CH.eq(X.cols, r, o); })[0]; }
+  function card(r, L) {
+    var at0 = L ? L.indexOf(r) : -1, step = null; if (at0 < 0 || L.length < 2) L = null; if (!L) L = null; else step = function (d) { for (var i = at0 + d; i >= 0 && i < L.length; i += d) { var o = same2(L[i]); if (o) { L[i] = o; return card(o, L); } } };
+    replan(); var sw = where(r), L4 = tabNow === 4, ak = aka(r), mk = mark2(r), s = sheet('<div class="hd"><h2>' + E(ak.n) + (mk ? ' <span class="id">' + E(mk) + '</span>' : '') + '</h2>' + (L ? '<div class="nv"><button id="pv" aria-label="앞사람"' + (at0 ? '' : ' disabled') + '>‹</button><span>' + (at0 + 1) + '/' + L.length + '</span><button id="nx" aria-label="뒷사람"' + (at0 < L.length - 1 ? '' : ' disabled') + '>›</button></div>' : '') + '</div>' + (ak.a.length ? '<p class="ak">이명 ' + E(ak.a.join(', ')) + '</p>' : '') + (sw ? '<p class="st">' + E(sw) + '</p>' : '') + '<div id="ph"></div><dl>' + vis().filter(function (c) { return c.k !== 'name'; }).map(function (c) {
+      var v = c.k === 'tag' ? r.tag : r[c.k]; if (c.k === 'tag' && v.length) return '<dt>' + E(c.h) + '</dt><dd class="chips sm">' + v.map(function (t) { return '<button class="chip" data-t="' + E(t) + '">#' + E(t) + '</button>'; }).join('') + '</dd>';
       return '<dt>' + E(c.h) + '</dt><dd' + (v && v.length ? '>' + E(show(v, c.k)) : ' class="no">' + (c.k === 'grade' ? NONE : '비어 있음')) + '</dd>';
     }).join('') + '</dl><div class="foot"><p class="err"></p><button class="main" id="ed">수정</button>' + (L4 ? '<div class="act2"><button class="plain" id="sm">' + (sw ? '자리 옮기기' : '군단에 배치') + '</button><button class="plain" id="so2"' + (sw ? '' : ' disabled') + '>군단에서 빼기</button></div><button class="plain" id="cl">닫기</button>' : '<div class="act2"><button class="plain" id="sm">' + (sw ? '자리 옮기기' : '군단에 배치') + '</button><button class="plain red" id="rm">삭제</button></div><button class="plain" id="cl">닫기</button>') + '</div>', r.name);
-    s.onclick = function (e) { var t = e.target.closest('[data-t]'); if (t) only('tag', t.dataset.t); }; album(r);
+    s.onclick = function (e) { var t = e.target.closest('[data-t]'); if (t) only('tag', t.dataset.t); }; album(r); if (L) { s.classList.add('nav'); s.step = step; $('#pv').onclick = function () { step(-1); }; $('#nx').onclick = function () { step(1); }; }
     $('#cl').onclick = function () { close(true); }; $('#ed').onclick = function () { if (!busy) form(r); };
     $('#sm').onclick = function () { if (busy) return; moving = r; var z = seatOf(r); $('#layer2').innerHTML = ''; close(); if (z && z.g) LG = z.g; tab(4); };
     if ($('#so2')) $('#so2').onclick = function () { if (busy) return; if (undoable({ n: r.name, ops: [{ t: 'edit', o: r, p: out(r) }] }, [r], '「' + full(r) + '」 군단에서 뺐습니다')) { close(); legions(); } };
@@ -390,6 +418,22 @@
     function box(l, k) { return l.length ? '<div class="card" style="margin-bottom:8px">' + l.map(function (p, i) { return '<div class="gr"><b>' + E(p.n) + '</b><button class="x red" data-' + k + '="' + i + '">빼기</button></div>'; }).join('') + '</div>' : ''; }
     return '<div class="h2">사진 폴더</div><p class="p">상세정보에 원드라이브의 사진을 보여줍니다. 이름과 이명 어느 쪽으로 적혀 있어도 찾습니다. 사진은 보기만 하고 바꾸지 않습니다.</p><p class="p"><b>이름 폴더</b> — 지정한 폴더 아래에서 「강백호」처럼 캐릭터 이름과 똑같은 폴더를 찾아 그 안을 모두 보여줍니다.</p>' + box(PH, 'px') + '<button class="pick" id="pf" style="margin:0 0 14px">+ 이름 폴더가 있는 곳 지정</button>' +
       '<p class="p"><b>낱장 사진</b> — 지정한 폴더 아래에서 「강백호.jpg」, 「강백호1.jpg」, 「강백호2.jpg」처럼 파일 이름으로 찾습니다.</p>' + box(PL, 'pl') + '<button class="pick" id="pe" style="margin:0">+ 낱장 사진이 있는 곳 지정</button>' + (any ? '<p class="p" style="padding-top:12px">' + (scan ? '사진을 찾는 중…' : ok ? '사진이 있는 캐릭터 ' + n + '명' + (PX.bad ? ' · 못 읽은 폴더 ' + PX.bad + '개' : '') : '아직 찾지 않았습니다.') + '</p><button class="pick" id="pz" style="margin:0"' + (scan ? ' disabled' : '') + '>사진 다시 찾기</button>' : '');
+  }
+
+  /* ── 태그만 보는 작은 창: 누르면 모아 보기, ×는 빼기, 아래에서 더하기 ── */
+  function tagBox(r) {
+    var s = sheet('<h2>' + nm(r) + ' 태그</h2><p class="p" style="padding:0 0 12px">태그를 누르면 그 태그를 가진 사람만 모아 봅니다.</p><div class="chips sm" id="xt"></div><div class="fd" style="margin-top:18px"><input class="in" id="xi" placeholder="+ 태그를 적고 엔터" aria-label="태그 추가" autocomplete="off" autocapitalize="off" enterkeyhint="done"><div class="chips sm" id="xh"></div><button class="pick" id="xb">태그 둘러보고 고르기</button></div><div class="foot"><p class="err"></p><div class="act2"><button class="plain" id="xc">상세정보</button><button class="plain" id="cl">닫기</button></div></div>', '태그');
+    function put2(l) { var o = same2(r); if (!o) { s.querySelector('.err').textContent = say(new Error('MOVED')); return false; } try { act({ n: o.name, ens: ['tag'], ops: [{ t: 'edit', o: o, p: { tag: l } }] }); r = X.rows.filter(function (q) { return q.r === o.r; })[0]; s.querySelector('.err').textContent = ''; d(); return true; } catch (e) { s.querySelector('.err').textContent = say(e); if (e.message === 'LOGIN_REQUIRED') bans(); return false; } }
+    function add(t) { var l = CH.tags('#' + String(t).replace(/[,，#]+/g, '#')), o = (r.tag || []).slice(); l = l.filter(function (x) { return o.indexOf(x) < 0; }); $('#xi').value = ''; if (l.length) put2(o.concat(l)); else h(); }
+    function d() { $('#xt').innerHTML = (r.tag || []).map(function (t) { return '<span class="chip tw"><button data-t="' + E(t) + '">#' + E(t) + '</button><button class="tx" data-x="' + E(t) + '" aria-label="' + E(t) + ' 빼기">×</button></span>'; }).join('') || '<p class="p" style="padding:0">태그가 없습니다.</p>'; h(); }
+    function h() { var q = nz($('#xi').value.replace(/#/g, '')), l = []; if (q) tagGroups().forEach(function (g) { g.t.forEach(function (t) { if (nz(t).indexOf(q) >= 0 && (r.tag || []).indexOf(t) < 0 && l.indexOf(t) < 0) l.push(t); }); }); $('#xh').innerHTML = l.slice(0, 10).map(function (t) { return '<button class="chip" data-a="' + E(t) + '">#' + E(t) + '</button>'; }).join(''); }
+    d(); $('#xi').oninput = h; $('#xi').onkeydown = function (e) { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(this.value); } }; $('#xi').onpaste = function (e) { var t = lines(e); if (t) add(t); };
+    s.onclick = function (e) {
+      var b = e.target.closest('button'); if (!b) return; var t = b.dataset; if (t.t !== undefined) return only('tag', t.t); if (t.a !== undefined) return add(t.a);
+      if (t.x !== undefined) { var o = r.tag.slice(); if (put2(o.filter(function (x) { return x !== t.x; }))) toast('#' + t.x + ' 뺐습니다', function () { if ($('#layer .sheet') !== s) { var q = same2(r); if (q) try { act({ n: q.name, ops: [{ t: 'edit', o: q, p: { tag: o } }] }); } catch (y) { toast(say(y)); } } else put2(o); }); }
+    };
+    $('#xc').onclick = function (e) { e.stopPropagation(); var q = same2(r); if (!q) return; var L = view.slice(), i = L.findIndex(function (x) { return x.r === q.r && x.name === q.name; }); if (i >= 0) L[i] = q; card(q, i >= 0 ? L : null); }; $('#cl').onclick = function () { close(); };
+    $('#xb').onclick = function (e) { e.stopPropagation(); document.activeElement.blur(); var l = (r.tag || []).slice(), was = l.join('#'); browse({ title: '태그 고르기', desc: '눌러서 넣고, 다시 누르면 빠집니다.', sel: function () { return l; }, toggle: function (t) { l = flip(l, t); }, num: function (t) { return users([t]).length; }, foot: function () { return l.length ? l.length + '개 고름 · 완료' : '완료'; }, done: function () { if (l.join('#') !== was) put2(l); } }); };
   }
 
   /* ── 태그 둘러보기: 미리 지정한 묶음 + 그 밖에 쓰고 있는 태그 ── */
@@ -552,7 +596,7 @@
     if (b.id === 'mx') { moving = null; return legions(); }
     if (d.g !== undefined) return goLegion(+d.g); if (d.go !== undefined) return goLegion(+d.go); if (d.bad !== undefined) return card(X.rows[+d.bad]);
     if (d.seat === undefined) return; if (!D.connected()) return toast('먼저 원드라이브에 연결해 주세요.');
-    var s = d.seat.split('-'), t = +s[0], p = +s[1], l = at(LG, t, p); if (moving) return moveTo(LG, t, p, l); if (l.length) card(l[0]); else pick(LG, t, p);
+    var s = d.seat.split('-'), t = +s[0], p = +s[1], l = at(LG, t, p); if (moving) return moveTo(LG, t, p, l); if (l.length) { var seq = []; for (var a = 1; a <= NT; a++) for (var c = 0; c < 7; c++) seq = seq.concat(at(LG, a, c)); card(l[0], seq); } else pick(LG, t, p);
   };
   var pickQ = '';
   /* 빈자리에 넣기: 자리 없는 캐릭터에서 고르거나 새로 만들기 */
@@ -833,7 +877,10 @@
   /* ── 전체 ── */
   function draw(stay) { if (tabNow === 1) list(stay); else if (tabNow === 2) stats(); else if (tabNow === 4) legions(); else setting(); }
   function tab(n) { if (n !== 4) moving = null; $('#toast').hidden = true; tabNow = n; document.body.classList.toggle('t1', n === 1); document.body.classList.toggle('t4', n === 4); [1, 2, 3, 4].forEach(function (i) { $('#v' + i).hidden = i !== n; $('#t' + i).classList.toggle('on', i === n); $('#t' + i).setAttribute('aria-current', i === n ? 'page' : 'false'); }); $('#add').hidden = n === 3; draw(); scrollTo(0, 0); }
-  [1, 2, 3, 4].forEach(function (i) { $('#t' + i).onclick = function () { tab(i); }; });
+  [2, 3].forEach(function (i) { $('#t' + i).onclick = function () { trail = []; tab(i); }; });
+  /* 명단을 보다가 다시 누르면 전체 명단의 맨 위로. 군단은 누를 때마다 19개 군단 화면으로 */
+  $('#t1').onclick = function () { if (tabNow !== 1) { trail = []; return tab(1); } if (Q || Object.keys(F).some(function (k) { return F[k].length; })) { trail = []; leave(); F = {}; Q = ''; QS.set(''); } else trail = []; list(); $('#tbl').scrollLeft = 0; };
+  $('#t4').onclick = function () { trail = []; LG = 0; tab(4); $('#lg1').scrollTop = 0; $('#lg0').scrollLeft = $('#lg0').scrollTop = 0; };
   function bans(err) {
     var c = D.connected(), h = ''; $('#ref').hidden = !c; $('#add').style.display = c ? '' : 'none';
     if (!c) h = '<div class="ban"><span>' + (CFG.NAS ? '비밀번호를 넣으면 명단이 열립니다.</span><button id="lg">열기' : '원드라이브에 연결하면 명단 엑셀을 읽어옵니다.</span><button id="lg">연결') + '</button></div>'; if (dropped.length) h += '<div class="ban"><span>그 사이 엑셀이 바뀌어 저장하지 않은 것이 있습니다: ' + E(dropped.join(', ')) + '. 확인하고 다시 해 주세요.</span><button id="dk">확인</button></div>'; if (err) h += '<div class="ban"><span>' + E(err) + '</span><button id="rt">다시</button></div>';
