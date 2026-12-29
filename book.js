@@ -225,6 +225,13 @@
     throw new Error('MOVED');
   }
   function toCell(k, v) { if (k === 'tag') return tagText(v || []) || null; v = text(v); if (!v) return null; return /^\d{1,15}$/.test(v) && (k === 'birth' || k === 'legion' || k === 'team') ? Number(v) : v; }
+  /* 아무 표나 읽기: key 라는 칸 이름이 있는 줄을 찾아 그 아래를 {칸 이름: 값} 으로 */
+  function table(b, key) {
+    var out = [], hd = null; b.rows.forEach(function (w) {
+      if (!hd) { if (!w.cells.some(function (c) { return text(b.get(w.r, c.col)) === key; })) return; hd = w.cells.map(function (c) { return { c: c.col, h: text(b.get(w.r, c.col)) }; }).filter(function (x) { return x.h; }); return; }
+      var o = {}, any = false; hd.forEach(function (x) { var v = text(b.get(w.r, x.c)); if (v) { o[x.h] = v; any = true; } }); if (any) out.push(o);
+    }); return out;
+  }
   /* 엑셀에 적었다가 다시 읽으면 어떤 값이 되는지 */
   function clean(k, v) { if (k === 'tag') return tags(tagText(v || [])); v = toCell(k, v); return v === null ? '' : k === 'grade' ? grade(v) : k === 'legion' || k === 'team' ? num(v) : text(v); }
   /* 값 하나를 바꾼 결과. 해당 없으면 null */
@@ -273,6 +280,6 @@
     }
     return n;
   }
-  var api = { eq: eq, clean: clean, swap: swap, Book: Book, read: read, ensure: ensure, add: add, edit: edit, del: del, rename: rename, nations: nations, stars: stars, tags: tags, tagText: tagText, text: text };
+  var api = { eq: eq, clean: clean, swap: swap, Book: Book, table: table, read: read, ensure: ensure, add: add, edit: edit, del: del, rename: rename, nations: nations, stars: stars, tags: tags, tagText: tagText, text: text };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CH = api;
 })(typeof window !== 'undefined' ? window : this);

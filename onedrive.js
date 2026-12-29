@@ -45,7 +45,7 @@
     var h = { Authorization: 'Bearer ' + t }; if (o.type) h['Content-Type'] = o.type;
     try { r = await fetch(GRAPH + path, { method: o.method || 'GET', headers: h, body: o.body, cache: 'no-store' }); } catch (e) { throw new Error('OFFLINE'); }
     if (NAS && r.status >= 502) { var j = {}; try { j = await r.json(); } catch (e) { } throw Object.assign(new Error(j.error || '나스가 원드라이브에 연결하지 못했습니다.'), { unsure: true }); }
-    if (r.status === 401) { localStorage.removeItem(LS); throw new Error('LOGIN_REQUIRED'); }
+    if (r.status === 401) { localStorage.removeItem(LS); mark(false); throw new Error('LOGIN_REQUIRED'); }
     if (r.status === 403) throw new Error('원드라이브에 쓸 권한이 없습니다. 다시 연결해 주세요.');
     return r;
   }
@@ -63,7 +63,7 @@
   }
   /* 폴더 안 목록 (사진 찾기용). 사진이면 작은 그림 주소도 같이 받음 */
   async function kids(id, thumbs) {
-    var out = [], url = '/me/drive/' + (id ? 'items/' + encodeURIComponent(id) : 'root') + '/children?$top=200' + (thumbs ? '&$expand=thumbnails' : '&$select=id,name,folder'), n = 0;
+    var out = [], url = '/me/drive/' + (id ? 'items/' + encodeURIComponent(id) : 'root') + '/children?$top=200' + (thumbs ? '&$expand=thumbnails' : '&$select=id,name,folder,file'), n = 0;
     while (url) {
       var r = await graph(url);
       if ((r.status === 429 || r.status === 503) && n++ < 4) { await new Promise(function (ok) { setTimeout(ok, Math.min(20, +r.headers.get('Retry-After') || 2) * 1000); }); continue; }
@@ -72,6 +72,18 @@
     }
     return out;
   }
+  /* 이름으로 파일 하나. 없으면 null */
+  async function path(p) { var r = await graph('/me/drive/root:/' + enc(p)); if (r.status === 404) return null; if (!r.ok) throw new Error('파일을 읽지 못했습니다 (' + r.status + ')'); return r.json(); }
+  async function dirs(p) {
+    var out = [], url = '/me/drive/root:/' + enc(p) + ':/children?$select=id,name,folder&$top=200';
+    while (url) { var r = await graph(url); if (r.status === 404) return []; if (!r.ok) throw new Error('백업 폴더를 읽지 못했습니다 (' + r.status + ')'); var j = await r.json(); out = out.concat(j.value || []); url = j['@odata.nextLink'] ? j['@odata.nextLink'].replace('https://graph.microsoft.com/v1.0', '') : null; }
+    return out.filter(function (f) { return f.folder; }).map(function (f) { return f.name; });
+  }
+  /* 나스 앱 비밀번호 */
+  var NK = 'ch_nas_ok';
+  function mark(on) { try { if (on) localStorage.setItem(NK, '1'); else localStorage.removeItem(NK); } catch (e) { } }
+  async function auth() { try { var r = await fetch('api/auth', { cache: 'no-store' }); return await r.json(); } catch (e) { throw new Error('나스에 연결하지 못했습니다.'); } }
+  async function enter(pw, next) { var r, j = {}; try { r = await fetch('api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pw: pw, next: next }) }); j = await r.json(); } catch (e) { throw new Error('나스에 연결하지 못했습니다.'); } if (!r.ok) throw new Error(j.error || '열지 못했습니다.'); }
   async function meta(id) { var r = await graph('/me/drive/items/' + id); if (!r.ok) throw Object.assign(new Error('파일 정보를 읽지 못했습니다 (' + r.status + ')'), { status: r.status }); return r.json(); }
   async function read(id, m) {
     m = m || await meta(id); var url = NAS ? null : m['@microsoft.graph.downloadUrl'] || m['@content.downloadUrl'], f = null;
@@ -94,6 +106,6 @@
     var f = await read((await r.json()).id); return JSON.parse(new TextDecoder().decode(f.buf));
   }
   async function del(id) { var r = await graph('/me/drive/items/' + id, { method: 'DELETE' }); if (!r.ok && r.status !== 404) throw new Error('파일을 지우지 못했습니다 (' + r.status + ')'); }
-  window.CH_DRIVE = { login: login, finishLogin: finishLogin, connected: function () { return NAS || !!saved(); }, folder: folder, kids: kids, meta: meta, read: read, write: write, writePath: writePath, readJson: readJson, del: del,
-    logout: function () { localStorage.removeItem(LS); } };
+  window.CH_DRIVE = { login: login, finishLogin: finishLogin, connected: function () { if (!NAS) return !!saved(); try { return !!localStorage.getItem(NK); } catch (e) { return true; } }, path: path, dirs: dirs, auth: auth, enter: enter, mark: mark, folder: folder, kids: kids, meta: meta, read: read, write: write, writePath: writePath, readJson: readJson, del: del,
+    logout: function () { localStorage.removeItem(LS); if (NAS) { mark(false); fetch('api/logout', { method: 'POST' }).catch(function () { }); } } };
 })();
