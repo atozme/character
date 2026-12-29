@@ -84,6 +84,9 @@
   function mark(on) { try { if (on) localStorage.setItem(NK, '1'); else localStorage.removeItem(NK); } catch (e) { } }
   async function auth() { try { var r = await fetch('api/auth', { cache: 'no-store' }); return await r.json(); } catch (e) { throw new Error('나스에 연결하지 못했습니다.'); } }
   async function enter(pw, next) { var r, j = {}; try { r = await fetch('api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pw: pw, next: next }) }); j = await r.json(); } catch (e) { throw new Error('나스에 연결하지 못했습니다.'); } if (!r.ok) throw new Error(j.error || '열지 못했습니다.'); }
+  /* 사진 한 장의 정보와, 화면에 맞는 중간 크기(긴 쪽 1600) 주소 */
+  async function pic(id) { var r = await graph('/me/drive/items/' + encodeURIComponent(id) + '?$expand=thumbnails'); if (!r.ok) throw Object.assign(new Error('사진을 찾지 못했습니다 (' + r.status + ')'), { status: r.status }); return r.json(); }
+  async function mid(id) { var r = await graph('/me/drive/items/' + encodeURIComponent(id) + '/thumbnails?$select=c1600x1600'); if (!r.ok) return null; var j = await r.json(), t = j.value && j.value[0]; return t && t.c1600x1600 && t.c1600x1600.url || null; }
   async function meta(id) { var r = await graph('/me/drive/items/' + id); if (!r.ok) throw Object.assign(new Error('파일 정보를 읽지 못했습니다 (' + r.status + ')'), { status: r.status }); return r.json(); }
   async function read(id, m) {
     m = m || await meta(id); var url = NAS ? null : m['@microsoft.graph.downloadUrl'] || m['@content.downloadUrl'], f = null;
@@ -106,6 +109,6 @@
     var f = await read((await r.json()).id); return JSON.parse(new TextDecoder().decode(f.buf));
   }
   async function del(id) { var r = await graph('/me/drive/items/' + id, { method: 'DELETE' }); if (!r.ok && r.status !== 404) throw new Error('파일을 지우지 못했습니다 (' + r.status + ')'); }
-  window.CH_DRIVE = { login: login, finishLogin: finishLogin, connected: function () { if (!NAS) return !!saved(); try { return !!localStorage.getItem(NK); } catch (e) { return true; } }, path: path, dirs: dirs, auth: auth, enter: enter, mark: mark, folder: folder, kids: kids, meta: meta, read: read, write: write, writePath: writePath, readJson: readJson, del: del,
+  window.CH_DRIVE = { login: login, finishLogin: finishLogin, connected: function () { if (!NAS) return !!saved(); try { return !!localStorage.getItem(NK); } catch (e) { return true; } }, path: path, dirs: dirs, pic: pic, mid: mid, auth: auth, enter: enter, mark: mark, folder: folder, kids: kids, meta: meta, read: read, write: write, writePath: writePath, readJson: readJson, del: del,
     logout: function () { localStorage.removeItem(LS); if (NAS) { mark(false); fetch('api/logout', { method: 'POST' }).catch(function () { }); } } };
 })();
