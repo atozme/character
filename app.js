@@ -325,11 +325,11 @@
   function card(r, L, o2) {
     o2 = o2 || {}; var at0 = L ? L.indexOf(r) : -1, step = null, ec = ''; if (at0 < 0 || L.length < 2) L = null; if (L) step = function (d) { var wr = !!pend || Date.now() - left < 900; if (!flush2()) return; for (var i = at0 + d; i >= 0 && i < L.length; i += d) { var o = same2(L[i]); if (o) { L[i] = o; return card(o, L, { write: wr }); } } };
     tagOrder(); replan(); var sw = where(r), L4 = tabNow === 4, ak = aka(r), mk = mark2(r), top = o2.dice ? '<div class="nv"><button id="dc" class="dc" aria-label="다른 사람 뽑기">' + DICE + '</button></div>' : L ? '<div class="nv"><button id="pv" aria-label="앞사람"' + (at0 ? '' : ' disabled') + '>‹</button><span>' + (at0 + 1) + '/' + L.length + '</span><button id="nx" aria-label="뒷사람"' + (at0 < L.length - 1 ? '' : ' disabled') + '>›</button></div>' : '';
-    var s = sheet('<div class="hd"><h2>' + E(ak.n) + (mk ? ' <span class="id">' + E(mk) + '</span>' : '') + '</h2>' + top + '</div>' + (ak.a.length ? '<p class="ak">이명 ' + E(ak.a.join(', ')) + '</p>' : '') + (sw ? '<p class="st">' + E(sw) + '</p>' : '') + '<div class="duo"><div id="ph"></div><dl>' + vis().filter(function (c) { return c.k !== 'name' && c.k !== 'note'; }).map(function (c) {
-      var v = c.k === 'tag' ? ord(r.tag) : r[c.k]; if (c.k === 'tag' && v.length) return '<dt>' + E(c.h) + '</dt><dd class="chips sm">' + v.map(function (t) { return '<button class="chip" data-t="' + E(t) + '">#' + E(t) + '</button>'; }).join('') + '</dd>';
+    var s = sheet('<div class="hd"><h2>' + E(ak.n) + (mk ? ' <span class="id">' + E(mk) + '</span>' : '') + '</h2>' + top + '</div>' + (ak.a.length ? '<p class="ak">이명 ' + E(ak.a.join(', ')) + '</p>' : '') + (sw ? '<p class="st">' + E(sw) + '</p>' : '') + '<div class="duo"><div id="ph"></div><dl>' + vis().filter(function (c) { return c.k !== 'name' && c.k !== 'note' && c.k !== 'tag'; }).map(function (c) {
+      var v = r[c.k];
       return '<dt>' + E(c.h) + '</dt><dd' + (v && v.length ? '>' + E(show(v, c.k)) : ' class="no">' + (c.k === 'grade' ? NONE : '비어 있음')) + '</dd>';
-    }).join('') + '</dl></div><div class="ds"><div class="l"><span>설명</span><button id="nd" hidden>완료</button></div><div id="nb"></div></div><div class="foot"><p class="err"></p><button class="main" id="ed">수정</button><div class="act3"><button class="plain" id="sm">' + (sw ? '자리 옮기기' : '군단에 배치') + '</button><button class="plain" id="cp">정보 복사</button>' + (L4 ? '<button class="plain" id="so2"' + (sw ? '' : ' disabled') + '>군단에서 빼기</button>' : '<button class="plain red" id="rm">삭제</button>') + '</div><button class="plain" id="cl">닫기</button></div>', r.name);
-    s.onclick = function (e) { var t = e.target.closest('[data-t]'); if (t && flush2()) only('tag', t.dataset.t); }; album(r, L, at0); if (L || o2.dice) s.classList.add('nav'); if (step) { s.step = step; $('#pv').onclick = function () { step(-1); }; $('#nx').onclick = function () { step(1); }; } if (o2.dice) $('#dc').onclick = function () { if (flush2()) o2.dice(); };
+    }).join('') + '</dl></div>' + (X.cols.some(function (c) { return c.k === 'tag'; }) ? '<div class="tgs"><div class="l">태그</div>' + ((r.tag || []).length ? '<div class="chips sm">' + ord(r.tag).map(function (t) { return '<button class="chip" data-t="' + E(t) + '">#' + E(t) + '</button>'; }).join('') + '</div>' : '<span class="no">비어 있음</span>') + '</div>' : '') + '<div class="ds"><div class="l"><span>설명</span><button id="nd" hidden>완료</button></div><div id="nb"></div></div><div class="foot"><p class="err"></p><button class="main" id="ed">수정</button><div class="act3"><button class="plain" id="sm">' + (sw ? '자리 옮기기' : '군단에 배치') + '</button><button class="plain" id="cp">정보 복사</button>' + (L4 ? '<button class="plain" id="so2"' + (sw ? '' : ' disabled') + '>군단에서 빼기</button>' : '<button class="plain red" id="rm">삭제</button>') + '</div><button class="plain" id="cl">닫기</button></div>', r.name);
+    s.onclick = function (e) { var t = e.target.closest('[data-t]'); if (t && flush2()) only('tag', t.dataset.t); }; album(r, L, at0); if (L || o2.dice) { s.classList.add('nav'); swipe(s, L ? step : function () { if (flush2()) o2.dice(); }); } if (step) { s.step = step; $('#pv').onclick = function () { step(-1); }; $('#nx').onclick = function () { step(1); }; } if (o2.dice) $('#dc').onclick = function () { if (flush2()) o2.dice(); };
     function now() { r = same2(r) || r; return r; }
     function view2() { s.classList.remove('wr'); $('#nd').hidden = true; $('#nb').innerHTML = '<button id="nt2"' + (r.note ? '' : ' class="no"') + '>' + (r.note ? E(r.note) : '눌러서 설명 적기') + '</button>'; $('#nt2').onclick = write; }
     /* 설명 바로 고치기: 완료, 닫기, ‹ ›, 다른 단추 어느 쪽으로 가도 저장됨 */
@@ -349,6 +349,18 @@
     $('#sm').onclick = go(function () { moving = r; var z = seatOf(r); $('#layer2').innerHTML = ''; close(); if (z && z.g) LG = z.g; tab(4); });
     if ($('#so2')) $('#so2').onclick = go(function () { if (undoable({ n: r.name, ops: [{ t: 'edit', o: r, p: out(r) }] }, [r], '「' + full(r) + '」 군단에서 뺐습니다')) { close(); legions(); } });
     if ($('#rm')) $('#rm').onclick = go(function () { if (!confirm('「' + full(r) + '」을(를) 명단에서 지울까요?\n엑셀에서도 그 줄이 지워' + (sw ? '지고, 군단 자리도 빕니다.' : '집니다.'))) return; run(s, { n: r.name, ops: [{ t: 'del', o: r }] }, '「' + r.name + '」을(를) 지웠습니다'); });
+  }
+  /* 상세정보를 옆으로 밀어 다음 사람으로. 위아래 스크롤과 헷갈리지 않게 방향을 먼저 정함 */
+  function swipe(s, go) {
+    var a = null; function back() { s.style.transition = 'transform .16s'; s.style.transform = ''; }
+    s.addEventListener('touchstart', function (e) { var t = e.touches[0]; if (a && a.d) back(); a = e.touches.length > 1 || s.classList.contains('wr') || e.target.closest('.strip, input, textarea') ? null : { x: t.clientX, y: t.clientY, at: e.timeStamp, d: '' }; }, { passive: true });
+    s.addEventListener('touchmove', function (e) {
+      if (!a) return; if (e.touches.length > 1) { if (a.d) back(); a = null; return; } var t = e.touches[0], x = t.clientX - a.x, y = t.clientY - a.y;
+      if (!a.d) { if (Math.abs(x) < 9 && Math.abs(y) < 9) return; if (Math.abs(x) < Math.abs(y) * 1.4) { a = null; return; } a.d = 'x'; }
+      if (e.cancelable) e.preventDefault(); a.m = x; s.style.transition = 'none'; s.style.transform = 'translateX(' + x * .55 + 'px)';
+    }, { passive: false });
+    function end(e) { var b = a; a = null; if (!b || !b.d) return; var m = b.m || 0, fast = Math.abs(m) > 28 && Math.abs(m) / Math.max(1, e.timeStamp - b.at) > .28; if (e.type === 'touchend' && (Math.abs(m) > 70 || fast)) go(m < 0 ? 1 : -1); var n = $('#layer .sheet'); if (n && n !== s) n.classList.add(m < 0 ? 'inr' : 'inl'); else back(); }
+    s.addEventListener('touchend', end); s.addEventListener('touchcancel', end);
   }
   var said = null, left = 0;
   function plainText(r) {
