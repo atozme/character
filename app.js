@@ -262,20 +262,29 @@
     $('#so').innerHTML = SORTS.map(function (k) { return '<option value="' + k + '"' + (k === U.s ? ' selected' : '') + '>' + (k === 'file' ? '엑셀 순서' : k === 'job' ? '기본순' : k === 'legion' ? '군단순' : NAME[k] + '순') + '</option>'; }).join('');
     $('#dir').textContent = U.d > 0 ? '↑' : '↓'; $('#dir').setAttribute('aria-label', U.d > 0 ? '거꾸로 정렬하기' : '원래 방향으로 정렬하기');
     $('#act').innerHTML = (trail.length ? '<button class="chip bk" data-bk="1">‹ 돌아가기</button>' : '') + Object.keys(F).map(function (k) { return F[k].map(function (v) { return '<button class="chip on" data-k="' + k + '" data-v="' + E(v) + '">' + E((v === '' ? NAME[k === 'decade' ? 'birth' : k] + ' ' : '') + show(v, k)) + ' ×</button>'; }).join(''); }).join('') + (nf + tn > 1 ? '<button class="chip" data-all="1">모두 풀기</button>' : '');
-    var box = $('#tbl'), left = coarse.matches ? HX : box.scrollLeft;
+    var box = $('#tbl'), left = atX(), sp = coarse.matches; box.classList.toggle('sp', sp);
     if (!view.length) { box.innerHTML = '<div class="empty">' + (X.rows.length ? '맞는 캐릭터가 없습니다.' : D.connected() ? '명단이 비어 있습니다.\n위의 「+ 추가」로 첫 캐릭터를 넣어 보세요.' : '원드라이브에 연결하면 명단이 나옵니다.') + '</div>'; return; }
     widths(); var sum = cw.reduce(function (a, b) { return a + b; }, cw.no);
-    box.innerHTML = '<table style="width:' + sum + 'px"><colgroup><col style="width:' + cw.no + 'px">' + cw.map(function (w, i) { return '<col style="width:' + w + 'px">'; }).join('') + '</colgroup><thead><tr><th class="c0"><span>순번</span></th>' + vis().map(function (c) {
+    var top = '<table style="width:' + sum + 'px"><colgroup><col style="width:' + cw.no + 'px">' + cw.map(function (w, i) { return '<col style="width:' + w + 'px">'; }).join('') + '</colgroup>';
+    box.innerHTML = (sp ? '<div id="hh">' : '') + top + '<thead><tr><th class="c0"><span>순번</span></th>' + vis().map(function (c) {
       var on = U.s === c.k, can = SORTS.indexOf(c.k) >= 0; return '<th class="' + (c.k === 'name' ? 'cn' : '') + '"' + (c.k === 'name' ? ' style="left:' + cw.no + 'px"' : '') + (on ? ' aria-sort="' + (U.d > 0 ? 'ascending' : 'descending') + '"' : '') + '>' + (can ? '<button data-s="' + c.k + '"' + (on ? ' class="on"' : '') + '>' + E(head(c)) + (on ? (U.d > 0 ? ' ↑' : ' ↓') : '') + '</button>' : '<span>' + E(head(c)) + '</span>') + '</th>';
-    }).join('') + '</tr></thead><tbody></tbody></table>';
+    }).join('') + '</tr></thead>' + (sp ? '</table></div><div id="hx">' + top : '') + '<tbody></tbody></table>' + (sp ? '</div>' : ''); if (sp) pair(box.clientWidth && sum <= box.clientWidth);
     more(); if (stay === true) while (shown < oldShown && shown < view.length) more(); sx(left); box.scrollTop = stay === true ? oldTop : 0;
   }
   function more() { if (shown >= view.length) return; var to = Math.min(shown + 150, view.length), h = ''; for (var i = shown; i < to; i++) h += rowHtml(view[i], i); shown = to; $('#tbl tbody').insertAdjacentHTML('beforeend', h); }
-  /* 옆으로 옮긴 자리는 앱이 기억함. 위아래로 밀 때 기기가 되돌려 놓아도 제자리로 */
-  var HX = 0, coarse = matchMedia('(hover: none) and (pointer: coarse)'), hold2;
-  function sx(v) { var b = $('#tbl'); b.scrollLeft = v; HX = b.scrollLeft; }
-  function backX() { var b = $('#tbl'); if (tabNow === 1 && coarse.matches && Math.abs(b.scrollLeft - HX) > 1) { b.scrollLeft = HX; if (b.scrollWidth - b.clientWidth < HX) HX = b.scrollLeft; } }
-  $('#tbl').addEventListener('scroll', function () { if (!coarse.matches) return; backX(); clearTimeout(hold2); hold2 = setTimeout(backX, 140); }, { passive: true });
+  /* 손가락으로 쓰는 기기: 위아래는 바깥 칸(#tbl), 좌우는 안쪽 칸(#hx)이 따로 움직임.
+     서로 다른 칸이라 위아래로 밀 때 좌우가 흔들리거나 처음으로 돌아갈 수 없고, 둘 다 기기 고유의 스크롤 그대로임 */
+  var HX = 0, coarse = matchMedia('(hover: none) and (pointer: coarse)');
+  function atX() { return $('#hx') ? HX : $('#tbl').scrollLeft; }
+  function sx(v) { var a = $('#hx'), b = a || $('#tbl'); b.scrollLeft = v; HX = b.scrollLeft; if (a) $('#hh').scrollLeft = HX; }
+  function pair(fits) {   // 머리줄과 내용을 나란히. 손댄 쪽이 다른 쪽을 끌고 감
+    var a = $('#hx'), h = $('#hh'), on = a, st = null;
+    if (fits) {   // 옆으로 움직일 것이 없으면 옆으로 민 것을 브라우저가 「뒤로 가기」로 여기지 않게
+      a.addEventListener('touchstart', function (e) { st = e.touches[0]; st = { x: st.clientX, y: st.clientY }; }, { passive: true });
+      a.addEventListener('touchmove', function (e) { var t = e.touches[0]; if (st && e.cancelable && a.scrollWidth <= a.clientWidth && Math.abs(t.clientX - st.x) > Math.abs(t.clientY - st.y)) e.preventDefault(); }, { passive: false });
+    }
+    [a, h].forEach(function (x) { x.addEventListener('touchstart', function () { on = x; }, { passive: true }); x.addEventListener('scroll', function () { if (x !== on || !x.isConnected || !x.clientWidth) return; HX = Math.max(0, x.scrollLeft); (x === a ? h : a).scrollLeft = HX; }, { passive: true }); });
+  }
   $('#tbl').addEventListener('scroll', function () { while (shown < view.length && this.scrollTop + this.clientHeight > this.scrollHeight - 1500) more(); }, { passive: true });
   addEventListener('resize', function () { if (tabNow === 4 && !$('#layer').innerHTML) legions(); if (tabNow === 1 && !$('#layer').innerHTML && document.activeElement !== $('#q')) list(); });
   $('#qh').outerHTML = qbox('q'); var QS = seek('q', function () { Q = QS.val(); list(); });
@@ -284,26 +293,11 @@
   var DICE = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><g fill="currentColor" stroke="none"><circle cx="8.3" cy="8.3" r="1.55"/><circle cx="15.7" cy="8.3" r="1.55"/><circle cx="12" cy="12" r="1.55"/><circle cx="8.3" cy="15.7" r="1.55"/><circle cx="15.7" cy="15.7" r="1.55"/></g></svg>';
   $('#dz').innerHTML = DICE; $('#dz').onclick = dice;
   $('#act').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.bk) return goBack(); if (b.dataset.all) F = {}; else F[b.dataset.k] = F[b.dataset.k].filter(function (v) { return v !== b.dataset.v; }); list(); };
-  /* 표 좌우 밀기: 방향을 먼저 정하고, 좌우면 위아래를 멈추고 옆으로만 움직임 */
-  var slid = 0;
-  (function () {
-    var b = $('#tbl'), s = null, raf = 0; function mine() { return coarse.matches; }
-    b.addEventListener('touchstart', function (e) { if (raf) { cancelAnimationFrame(raf); raf = 0; slid = Date.now(); } var t = e.touches[0]; s = e.touches.length === 1 && mine() ? { x: t.clientX, y: t.clientY, l: b.scrollLeft, d: '', v: 0, px: t.clientX, pt: e.timeStamp } : null; }, { passive: true });
-    b.addEventListener('touchmove', function (e) {
-      if (!s) return; if (e.touches.length > 1) { s = null; return; } var t = e.touches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
-      if (!s.d) { if (Math.abs(dx) < 7 && Math.abs(dy) < 7) return; s.d = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'; if (s.d === 'x') { s.x = t.clientX; dx = 0; } } if (s.d === 'y') { s = null; return; }
-      if (e.cancelable) e.preventDefault(); sx(s.l - dx); var dt = e.timeStamp - s.pt; if (dt > 0) { s.v = s.v * .4 + (s.px - t.clientX) / dt * .6; s.px = t.clientX; s.pt = e.timeStamp; }
-    }, { passive: false });
-    function end(e) { if (!s || s.d !== 'x') { s = null; return; } slid = Date.now(); var v = e.timeStamp - s.pt > 70 ? 0 : Math.max(-3.5, Math.min(3.5, s.v)), last = 0; s = null; if (Math.abs(v) < .08) return;
-      raf = requestAnimationFrame(function go(t) { var dt = last ? Math.min(34, t - last) : 16; last = t; var was = b.scrollLeft; sx(was + v * dt); v *= Math.pow(.9965, dt); raf = Math.abs(v) > .03 && (b.scrollLeft !== was || Math.abs(v * dt) < 1) ? requestAnimationFrame(go) : 0; }); }
-    b.addEventListener('touchend', end, { passive: true }); b.addEventListener('touchcancel', end, { passive: true });
-    b.addEventListener('wheel', function (e) { if (mine() && Math.abs(e.deltaX) > Math.abs(e.deltaY)) { e.preventDefault(); sx(b.scrollLeft + e.deltaX); } }, { passive: false });   // 아이패드에 트랙패드를 연결했을 때
-  })();
-  $('#tbl').onclick = function (e) { if (Date.now() - slid < 350) return; var b = e.target.closest('[data-s]'); if (b) return sortBy(b.dataset.s); b = e.target.closest('tr[data-i]'); if (!b) return; var o = view[+b.dataset.i]; if (e.target.closest('td.ct') && (o.tag || []).length) return tagBox(o); card(o, view.slice()); };
+  $('#tbl').onclick = function (e) { var b = e.target.closest('[data-s]'); if (b) return sortBy(b.dataset.s); b = e.target.closest('tr[data-i]'); if (!b) return; var o = view[+b.dataset.i]; if (e.target.closest('td.ct') && (o.tag || []).length) return tagBox(o); card(o, view.slice()); };
   $('#tbl').onkeydown = function (e) { if (e.key === 'Enter' && e.target.dataset.i) card(view[+e.target.dataset.i], view.slice()); };
   /* 돌아가기: 태그 등을 눌러 다른 목록으로 가기 전의 검색, 조건, 정렬, 위치를 기억 */
   var trail = [];
-  function leave() { trail.push({ t: tabNow, F: JSON.stringify(F), Q: Q, U: { s: U.s, d: U.d }, top: $('#tbl').scrollTop, left: coarse.matches ? HX : $('#tbl').scrollLeft, n: shown, g: LG, y: $('#lg1').scrollTop, c: stat }); if (trail.length > 12) trail.shift(); }
+  function leave() { trail.push({ t: tabNow, F: JSON.stringify(F), Q: Q, U: { s: U.s, d: U.d }, top: $('#tbl').scrollTop, left: atX(), n: shown, g: LG, y: $('#lg1').scrollTop, c: stat }); if (trail.length > 12) trail.shift(); }
   function goBack() {
     var p = trail.pop(); if (!p) return; F = JSON.parse(p.F); Q = p.Q; QS.set(Q); U = p.U; store('ch_ui2', U); LG = p.g; stat = p.c; tab(p.t);
     if (p.t === 1) { while (shown < p.n && shown < view.length) more(); sx(p.left); $('#tbl').scrollTop = p.top; } else if (p.t === 4) $('#lg1').scrollTop = p.y;
@@ -757,8 +751,8 @@
   };
   var pickQ = '';
   /* 빈자리에 넣기: 자리 없는 캐릭터에서 고르거나 새로 만들기 */
-  /* 같은 군단에서 이 자리 다음의 빈칸 */
-  function nextSeat(g, t, p) { replan(); for (var i = (t - 1) * 7 + p + 1; i < NT * 7; i++) { var a = Math.floor(i / 7) + 1, b = i % 7; if (!at(g, a, b).length) return [a, b]; } return null; }
+  /* 이 자리 다음의 빈칸: 1조 조장 → 2조 조장 → … → 마지막 조 조장 → 1조 부장 → 2조 부장 … */
+  function nextSeat(g, t, p) { replan(); for (var i = p * NT + t; i < NT * 7; i++) { var a = i % NT + 1, b = Math.floor(i / NT); if (!at(g, a, b).length) return [a, b]; } return null; }
   function pick(g, t, p, done) {
     replan(); var s = sheet('<h2>' + E(seatName(g, t, p)) + '</h2>' + (done ? '<p class="okp"><span>✓ ' + E(done.m) + '</span><button id="un">되돌리기</button></p>' : '<p class="p" style="padding:0 0 10px">넣을 캐릭터를 누르세요. 넣으면 다음 빈칸으로 이어집니다.</p>') + qbox('pq') + '<div id="pl"></div><div class="foot"><p class="err"></p><button class="main" id="nw">+ 새 캐릭터를 만들어 넣기</button><div class="act2"><button class="plain" id="sk">이 칸 건너뛰기</button><button class="plain" id="cl">닫기</button></div></div>', seatName(g, t, p)), l, qs = seek('pq', function () { d(); }, pickQ);
     function d() {
