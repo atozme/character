@@ -299,9 +299,9 @@
   $('#tbl').onkeydown = function (e) { if (e.key === 'Enter' && e.target.dataset.i) card(view[+e.target.dataset.i], view.slice()); };
   /* 돌아가기: 태그 등을 눌러 다른 목록으로 가기 전의 검색, 조건, 정렬, 위치를 기억 */
   var trail = [];
-  function leave() { trail.push({ t: tabNow, F: JSON.stringify(F), Q: Q, U: { s: U.s, d: U.d }, top: $('#tbl').scrollTop, left: atX(), n: shown, g: LG, y: $('#lg1').scrollTop, c: stat }); if (trail.length > 12) trail.shift(); }
+  function leave() { trail.push({ t: tabNow, F: JSON.stringify(F), Q: Q, U: { s: U.s, d: U.d }, top: $('#tbl').scrollTop, left: atX(), n: shown, g: LG, y: $('#lg1').scrollTop, c: stat, w: scrollY, m: TM, tt: TT }); if (trail.length > 12) trail.shift(); }
   function goBack() {
-    var p = trail.pop(); if (!p) return; F = JSON.parse(p.F); Q = p.Q; QS.set(Q); U = p.U; store('ch_ui2', U); LG = p.g; stat = p.c; tab(p.t);
+    var p = trail.pop(); if (!p) return; F = JSON.parse(p.F); Q = p.Q; QS.set(Q); U = p.U; store('ch_ui2', U); LG = p.g; stat = p.c; TM = p.m; TT = p.tt; tab(p.t); if (p.t === 2) scrollTo(0, p.w);
     if (p.t === 1) { while (shown < p.n && shown < view.length) more(); sx(p.left); $('#tbl').scrollTop = p.top; } else if (p.t === 4) $('#lg1').scrollTop = p.y;
   }
   function only(k, v) { leave(); F = {}; $('#layer2').innerHTML = ''; F[k] = [v]; Q = ''; QS.set(''); close(); tab(1); }
@@ -339,11 +339,11 @@
     var s = sheet('<div class="hd"><h2>' + E(ak.n) + (mk ? ' <span class="id">' + E(mk) + '</span>' : '') + '</h2>' + top + '</div>' + (ak.a.length ? '<p class="ak">이명 ' + E(ak.a.join(', ')) + '</p>' : '') + (sw ? '<p class="st">' + E(sw) + '</p>' : '') + '<div class="duo"><div id="ph"></div><dl>' + vis().filter(function (c) { return c.k !== 'name' && c.k !== 'note' && c.k !== 'tag'; }).map(function (c) {
       var v = r[c.k];
       return '<dt>' + E(c.h) + '</dt><dd' + (v && v.length ? '>' + E(show(v, c.k)) : ' class="no">' + (c.k === 'grade' ? NONE : '비어 있음')) + '</dd>';
-    }).join('') + '</dl></div>' + (X.cols.some(function (c) { return c.k === 'tag'; }) ? '<div class="tgs"><div class="l">태그</div>' + ((r.tag || []).length ? '<div class="chips sm">' + ord(r.tag).map(function (t) { return '<button class="chip" data-t="' + E(t) + '">#' + E(t) + '</button>'; }).join('') + '</div>' : '<span class="no">비어 있음</span>') + '</div>' : '') + '<div class="ds"><div class="l"><span>설명</span><button id="nd" hidden>완료</button></div><div id="nb"></div></div><div class="foot"><p class="err"></p><button class="main" id="ed">수정</button><div class="act3"><button class="plain" id="sm">' + (sw ? '자리 옮기기' : '군단에 배치') + '</button><button class="plain" id="cp">정보 복사</button>' + (L4 ? '<button class="plain" id="so2"' + (sw ? '' : ' disabled') + '>군단에서 빼기</button>' : '<button class="plain red" id="rm">삭제</button>') + '</div><button class="plain" id="cl">닫기</button><button id="vd" hidden></button></div>', r.name);
+    }).join('') + '</dl></div>' + (X.cols.some(function (c) { return c.k === 'tag'; }) ? '<div class="tgs"><div class="l">태그' + ((r.tag || []).length ? '<button id="si">비슷한 캐릭터 ›</button>' : '') + '</div>' + ((r.tag || []).length ? '<div class="chips sm">' + ord(r.tag).map(function (t) { return '<button class="chip" data-t="' + E(t) + '">#' + E(t) + '</button>'; }).join('') + '</div>' : '<span class="no">비어 있음</span>') + '</div>' : '') + '<div class="ds"><div class="l"><span>설명</span><button id="nd" hidden>완료</button></div><div id="nb"></div></div><div class="foot"><p class="err"></p><button class="main" id="ed">수정</button><div class="act3"><button class="plain" id="sm">' + (sw ? '자리 옮기기' : '군단에 배치') + '</button><button class="plain" id="cp">정보 복사</button>' + (L4 ? '<button class="plain" id="so2"' + (sw ? '' : ' disabled') + '>군단에서 빼기</button>' : '<button class="plain red" id="rm">삭제</button>') + '</div><button class="plain" id="cl">닫기</button><button id="vd" hidden></button></div>', r.name);
     s.onclick = function (e) { var t = e.target.closest('[data-t]'); if (t && flush2()) only('tag', t.dataset.t); }; album(r, L, at0); if (L || o2.dice) { s.classList.add('nav'); swipe(s, L ? step : function () { if (flush2()) o2.dice(); }); } if (step) { s.step = step; $('#pv').onclick = function () { step(-1); }; $('#nx').onclick = function () { step(1); }; } if (o2.dice) $('#dc').onclick = function () { if (flush2()) o2.dice(); };
     function now() { r = same2(r) || r; return r; }
     /* 군단에서 연 상세정보: 위아래로 다음 조·앞 조의 같은 자리. 빈자리는 건너뜀 */
-    if (L4 && L0) {
+    if (L4 && L0 && !L0.flat2) {
       vert = { to: function (d) { var z = seatOf(now()); if (!z || z.why) return null; for (var t = z.t + d; t >= 1 && t <= NT; t += d) { var l = at(z.g, t, z.p); if (l.length) return { r: l[0], n: t + '조 ' + rank(z.g, t, z.p), m: l[0].name }; } return null; },
         go: function (d) { if (!flush2()) return; replan(); var x = vert.to(d); if (!x) { toast(d > 0 ? '아래 조에는 이 자리에 사람이 없습니다' : '위 조에는 이 자리에 사람이 없습니다'); return; } var i = L0.findIndex(function (q) { return q.r === x.r.r && q.name === x.r.name; }); if (i >= 0) L0[i] = x.r; else L0 = [x.r].concat(L0); card(x.r, L0); var n = $('#layer .sheet'); if (n !== s) n.classList.add(d > 0 ? 'inu' : 'ind'); } };
       s.vert = vert.go; updown(s, vert); var nxt = vert.to(1); if (nxt) { $('#vd').hidden = false; $('#vd').innerHTML = '<span>' + (coarse.matches ? '맨 아래에서 위로 밀기' : '↓ 키') + '</span> ' + E(nxt.n) + ' <b>' + E(nxt.m) + '</b>'; $('#vd').onclick = function () { vert.go(1); }; }
@@ -353,6 +353,7 @@
     function go(fn) { return function () { if (busy || !flush2()) return; said = null; now(); fn(); }; }
     $('#cl').onclick = function () { close(true); }; $('#ed').onclick = go(function () { form(r); });
     $('#cp').onclick = go(function () { view2(); copy(plainText(r)).then(function (ok) { toast(ok ? '「' + r.name + '」 정보를 복사했습니다' : '복사하지 못했습니다'); }); });
+    if ($('#si')) $('#si').onclick = function (e) { e.stopPropagation(); go(function () { simBox(r, function () { var q = same2(r); if (!q) return; if (L0) { var i = L0.findIndex(function (x) { return x === q || x.r === q.r && x.name === q.name; }); if (i >= 0) L0[i] = q; } card(q, L0, o2.dice ? { dice: o2.dice } : null); }); })(); };
     $('#sm').onclick = go(function () { moving = r; var z = seatOf(r); $('#layer2').innerHTML = ''; close(); if (z && z.g) LG = z.g; tab(4); });
     if ($('#so2')) $('#so2').onclick = go(function () { if (undoable({ n: r.name, ops: [{ t: 'edit', o: r, p: out(r) }] }, [r], '「' + full(r) + '」 군단에서 뺐습니다')) { close(); legions(); } });
     if ($('#rm')) $('#rm').onclick = go(function () { if (!confirm('「' + full(r) + '」을(를) 명단에서 지울까요?\n엑셀에서도 그 줄이 지워' + (sw ? '지고, 군단 자리도 빕니다.' : '집니다.'))) return; run(s, { n: r.name, ops: [{ t: 'del', o: r }] }, '「' + r.name + '」을(를) 지웠습니다'); });
@@ -894,17 +895,88 @@
     $('#ok').onclick = function () { close(); list(); }; $('#cl').onclick = function () { F = F.tag ? { tag: F.tag } : {}; d(); };
   };
 
+  /* ── 경향: 태그끼리, 태그와 설정이 전체 평균보다 얼마나 쏠렸는지. 태그가 하나도 없는 사람은 셈에서 뺌 ──
+     우연으로 보기 어려운 것만: 아무렇게나 붙였어도 이만큼 쏠릴 확률(초기하분포)을 구하고,
+     한꺼번에 수천 쌍을 보는 만큼 엄격하게 거름(Benjamini-Hochberg, 5%). 5명 미만은 뺌 */
+  var LF = [0];
+  function lf(n) { for (var i = LF.length; i <= n; i++) LF[i] = LF[i - 1] + Math.log(i); return LF[n]; }
+  function luck(q, more) { var s = 0, i = q.k, to = more ? Math.min(q.n, q.nb) : Math.max(0, q.n + q.nb - q.N), c = lf(q.nb) + lf(q.N - q.nb) + lf(q.n) + lf(q.N - q.n) - lf(q.N); for (; more ? i <= to : i >= to; i += more ? 1 : -1) if (q.nb - i >= 0 && q.N - q.nb - q.n + i >= 0) s += Math.exp(c - lf(i) - lf(q.nb - i) - lf(q.n - i) - lf(q.N - q.nb - q.n + i)); return s; }
+  function real(l, more, ok) { var m = l.length, c = l.filter(ok); c.forEach(function (q) { q.luck = luck(q, more); }); c.sort(function (a, b) { return a.luck - b.luck || Math.abs(b.z) - Math.abs(a.z); }); var last = -1; c.forEach(function (q, i) { if (q.luck <= .05 * (i + 1) / m) last = i; }); return c.slice(0, last + 1); }
+  var TM = 'pair', TT = '', TN = {}, DIM = ['job', 'nation', 'decade', 'grade', 'legion'], LEAST = 5;
+  function bare2(v, k) { return k === 'decade' ? v + '생' : k === 'job' ? String(v).replace(/^\d+\s*/, '') || v : show(v, k); }
+  function tally() {
+    var R0 = X.rows.filter(function (r) { return (r.tag || []).length; }), n = {}, two = {}, D0 = {};
+    R0.forEach(function (r) { var l = r.tag.filter(function (t, i, a) { return a.indexOf(t) === i; }).sort(); l.forEach(function (a, i) { n[a] = (n[a] || 0) + 1; for (var j = i + 1; j < l.length; j++) { var q = l[i] + '#' + l[j]; two[q] = (two[q] || 0) + 1; } }); });
+    DIM.forEach(function (k) {
+      if (!has(k === 'decade' ? 'birth' : k)) return; var d = D0[k] = { N: 0, v: {}, t: {}, x: {} };
+      R0.forEach(function (r) { var v = vals(r, k).filter(function (x) { return x !== ''; }); if (!v.length) return; d.N++; v.forEach(function (x) { d.v[x] = (d.v[x] || 0) + 1; }); r.tag.forEach(function (t, i, a) { if (a.indexOf(t) !== i) return; d.t[t] = (d.t[t] || 0) + 1; v.forEach(function (x) { var q = t + '#' + x; d.x[q] = (d.x[q] || 0) + 1; }); }); });
+    });
+    return { N: R0.length, n: n, two: two, d: D0, out: X.rows.length - R0.length, both: function (a, b) { return two[a < b ? a + '#' + b : b + '#' + a] || 0; } };
+  }
+  /* a인 na명 가운데 k명이 b일 때, 전체 N명 가운데 nb명이 b인 것과 견줌 */
+  function lean(k, na, nb, N) { var e = na * nb / N, v = e * (1 - nb / N) * (N - na) / Math.max(1, N - 1); return { k: k, n: na, nb: nb, N: N, e: e, p: k / na, all: nb / N, x: e ? k / e : 0, z: v > 0 ? (k - e) / Math.sqrt(v) : 0 }; }
+  function strong(l) { return real(l, true, function (q) { return q.k >= 3 && q.x >= 1.5; }); }
+  function weak(l) { return real(l, false, function (q) { return q.e >= 4 && q.x <= .35; }); }
+  function pairsOf(C) { var t = Object.keys(C.n).filter(function (x) { return C.n[x] >= LEAST; }), l = []; t.forEach(function (a, i) { for (var j = i + 1; j < t.length; j++) { var b = t[j], f = C.n[a] <= C.n[b] ? [a, b] : [b, a], q = lean(C.both(a, b), C.n[f[0]], C.n[f[1]], C.N); q.a = f[0]; q.b = f[1]; l.push(q); } }); return l; }
+  function setsOf(C) { var l = []; Object.keys(C.d).forEach(function (k) { var d = C.d[k]; Object.keys(d.v).forEach(function (v) { if (d.v[v] < LEAST) return; Object.keys(d.t).forEach(function (t) { if (d.t[t] < LEAST) return; var q = lean(d.x[t + '#' + v] || 0, d.v[v], d.t[t], d.N); q.b = t; q.dim = k; q.v = v; l.push(q); }); }); }); return l; }
+  function pc(x) { var v = x * 100; return (v > 0 && v < 1 ? '1% 미만' : Math.round(v) + '%'); }
+  function tg(t) { return '<button class="tn" data-tt="' + E(t) + '">#' + E(t) + '</button>'; }
+  function bar(q) { return '<u class="bb"><i style="width:' + Math.min(100, q.p * 100) + '%"></i><s style="left:' + Math.min(99.4, q.all * 100) + '%"></s></u>'; }
+  function times(q) { return q.x >= 10 ? '10배 이상' : q.x.toFixed(1).replace(/\.0$/, '') + '배'; }
+  function trendRow(q, no) {
+    var who = q.dim ? '<span class="tv">' + E(bare2(q.v, q.dim)) + '</span>' : tg(q.a), go = JSON.stringify(q.dim ? [[q.dim, q.v]].concat(q.k ? [['tag', q.b]] : []) : [['tag', q.a]].concat(q.k ? [['tag', q.b]] : []));
+    return '<div class="tr2"><p>' + who + ' <span>' + q.n + '명 중</span> ' + (no ? tg(q.b) + ' <b>' + (q.k ? q.k + '명뿐' : '한 명도 없음') + '</b>' : '<b>' + q.k + '명</b><span>이</span> ' + tg(q.b)) + '</p><button class="tl" data-go="' + E(go) + '"><span>' + (no ? '전체에서는 ' + pc(q.all) : pc(q.p) + ' · 전체에서는 ' + pc(q.all) + ' · ' + times(q)) + '</span><em>' + (q.k || q.n) + '명 보기 ›</em>' + bar(q) + '</button></div>';
+  }
+  function some(l, id, first, no) { var m = TN[id] || first; return l.length ? '<div class="card">' + l.slice(0, m).map(function (q) { return trendRow(q, no); }).join('') + '</div>' + (l.length > m ? '<button class="pick mr" data-more="' + id + '" data-n="' + (m + 20) + '">더보기 (' + (l.length - m) + '개 더)</button>' : '') : ''; }
+  function trend() {
+    var C = tally(), h = '<div class="seg" style="margin-bottom:10px">' + [['pair', '태그끼리'], ['set', '태그와 설정'], ['tag', '태그 하나씩']].map(function (x) { return '<button data-tm="' + x[0] + '"' + (TM === x[0] ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '>' + x[1] + '</button>'; }).join('') + '</div>';
+    if (!C.N) return h + '<div class="empty">태그를 단 캐릭터가 아직 없습니다.</div>';
+    var base = '태그가 있는 ' + C.N + '명으로 셈했습니다.' + (C.out ? ' 태그가 없는 ' + C.out + '명은 뺐습니다.' : '');
+    if (TM === 'tag') { if (TT && !C.n[TT]) TT = ''; return h + (TT ? dig(C, TT) : '<p class="sum">태그를 누르면 그 태그의 경향을 보여줍니다. ' + base + '</p>' + tagGroups().map(function (g) { var l = g.t.filter(function (t) { return C.n[t]; }); return l.length ? '<div class="h2">' + E(g.n) + '</div><div class="chips" style="padding-bottom:4px">' + l.map(function (t) { return '<button class="chip" data-tt="' + E(t) + '">#' + E(t) + '<small>' + C.n[t] + '</small></button>'; }).join('') + '</div>' : ''; }).join('')); }
+    var l = TM === 'pair' ? pairsOf(C) : setsOf(C), a = strong(l), b = weak(l);
+    h += '<p class="sum">' + base + ' ' + LEAST + '명이 안 되는 ' + (TM === 'pair' ? '태그는' : '태그와 설정은') + ' 빼고, 우연일 수 있는 것도 걸렀습니다. 막대의 세로선이 전체 평균입니다.</p>';
+    if (!a.length && !b.length) return h + '<div class="empty">우연이라고 보기 어려울 만큼 쏠린 것은 아직 없습니다.\n태그가 더 쌓이면 나올 수 있습니다.</div>';
+    return h + (a.length ? '<div class="h2">' + (TM === 'pair' ? '유독 같이 붙는 태그' : '유독 많은 태그') + '</div>' + some(a, TM + 'a', 10) : '') + (b.length ? '<div class="h2">' + (TM === 'pair' ? '좀처럼 같이 안 붙는 태그' : '유독 없는 태그') + '</div>' + some(b, TM + 'b', 5, true) : '');
+  }
+  /* 태그 하나의 경향 */
+  function dig(C, t) {
+    var n = C.n[t], few = n < LEAST, h = '<div class="dg"><button class="chip bk" data-tt="">‹ 태그 목록</button><h3>#' + E(t) + '</h3><button class="chip" data-go="' + E(JSON.stringify([['tag', t]])) + '">' + n + '명 보기</button></div>' + (few ? '<p class="warn2">' + n + '명뿐이라 우연일 수 있습니다. 참고만 해 주세요.</p>' : '');
+    var o = Object.keys(C.n).filter(function (x) { return x !== t; }).map(function (x) { var q = lean(C.both(t, x), n, C.n[x], C.N); q.b = x; return q; });
+    function line(name, q, go) { var hot = q.x >= 1.5 && q.k >= (few ? 2 : 3); return '<button class="tl dl" data-go="' + E(JSON.stringify(go)) + '"><b' + (hot ? ' class="ht"' : '') + '>' + name + '</b><em>' + q.k + '명 · ' + pc(q.p) + (hot ? ' <strong>' + times(q) + '</strong>' : '') + '</em>' + bar(q) + '</button>'; }
+    var m = TN['dig' + t] || 8, on = o.filter(function (q) { return q.k; }).sort(function (a, b) { return (a.k < 2) - (b.k < 2) || b.z - a.z || b.k - a.k; }), no = o.filter(function (q) { return !q.k; }).sort(function (a, b) { return b.e - a.e; });
+    h += '<div class="h2">같이 붙는 태그</div><p class="p">평균보다 많이 붙는 순서입니다. 막대의 세로선이 전체 평균입니다.</p>' + (on.length ? '<div class="card">' + on.slice(0, m).map(function (q) { return line('#' + E(q.b), q, [['tag', t], ['tag', q.b]]); }).join('') + '</div>' + (on.length > m ? '<button class="pick mr" data-more="' + E('dig' + t) + '" data-n="' + (m + 30) + '">더보기 (' + (on.length - m) + '개 더)</button>' : '') : '<p class="p">같이 붙은 태그가 없습니다.</p>');
+    if (no.length) { var w = TN['no' + t] || 15; h += '<div class="h2">한 번도 같이 안 붙은 태그 ' + no.length + '개</div><div class="chips" style="padding:6px 0 4px">' + no.slice(0, w).map(function (q) { return '<button class="chip" data-tt="' + E(q.b) + '">#' + E(q.b) + '<small>' + C.n[q.b] + '</small></button>'; }).join('') + (no.length > w ? '<button class="chip" data-more="' + E('no' + t) + '" data-n="999">+' + (no.length - w) + '</button>' : '') + '</div>'; }
+    Object.keys(C.d).forEach(function (k) {
+      var d = C.d[k], nt = d.t[t] || 0; if (!nt) return; var l = Object.keys(d.v).map(function (v) { var q = lean(d.x[t + '#' + v] || 0, nt, d.v[v], d.N); q.v = v; return q; }).filter(function (q) { return q.k; }).sort(function (a, b) { return b.k - a.k || b.x - a.x; }), c = TN[k + t] || 5;
+      h += '<div class="h2">' + (k === 'decade' ? '나이대' : NAME[k]) + '</div><div class="card">' + l.slice(0, c).map(function (q) { return line(E(bare2(q.v, k)), q, [['tag', t], [k, q.v]]); }).join('') + '</div>' + (l.length > c ? '<button class="pick mr" data-more="' + E(k + t) + '" data-n="99">더보기 (' + (l.length - c) + '개 더)</button>' : '');
+    });
+    return h;
+  }
+  /* 비슷한 캐릭터: 겹치는 태그가 드물수록 크게 침 */
+  function tagKin(r) {
+    var C = tally(), w = function (t) { return Math.log((C.N + 1) / C.n[t]); }, mine = (r.tag || []).filter(function (t, i, a) { return a.indexOf(t) === i; }), sum = function (l) { return l.reduce(function (a, t) { return a + w(t); }, 0); }, me = sum(mine);
+    return X.rows.filter(function (q) { return q !== r && (q.tag || []).length; }).map(function (q) { var its = q.tag.filter(function (t, i, a) { return a.indexOf(t) === i; }), c = its.filter(function (t) { return mine.indexOf(t) >= 0; }).sort(function (a, b) { return C.n[a] - C.n[b]; }), i = sum(c); return { r: q, c: c, s: i / Math.max(.001, me + sum(its) - i) }; }).filter(function (x) { return x.c.length; }).sort(function (a, b) { return b.s - a.s || b.c.length - a.c.length || col.compare(a.r.name, b.r.name); }).slice(0, 10);
+  }
+  function simBox(r, back) {
+    var l = tagKin(r), mine = (r.tag || []).length, s = sheet('<h2>' + nm(r) + '<br>비슷한 캐릭터</h2><p class="p" style="padding:0 0 8px">태그 ' + mine + '개를 견줬습니다. 드문 태그가 겹칠수록 위에 나옵니다.</p>' + (l.length ? l.map(function (x, i) { var z = where(x.r), j = bare2(x.r.job || '', 'job'); return '<button class="sm1" data-i="' + i + '"><b>' + nm(x.r) + '</b><em>' + x.c.length + '개 겹침</em><span>' + E([j, z].filter(Boolean).join(' · ')) + '</span><i>' + x.c.map(function (t) { return '#' + E(t); }).join(' ') + '</i></button>'; }).join('') : '<div class="empty">태그가 겹치는 캐릭터가 없습니다.</div>') + '<div class="foot"><p class="err"></p><div class="act2"><button class="plain" id="xc">‹ ' + E(r.name) + '</button><button class="plain" id="cl">닫기</button></div></div>', '비슷한 캐릭터');
+    var L = l.map(function (x) { return x.r; }); L.flat2 = true;
+    s.onclick = function (e) { var b = e.target.closest('[data-i]'); if (!b) return; var q = same2(L[+b.dataset.i]); if (!q) return; L[+b.dataset.i] = q; card(q, L); }; $('#xc').onclick = function (e) { e.stopPropagation(); back(); }; $('#cl').onclick = function () { close(true); };
+  }
+  function goto2(a) { leave(); F = {}; a.forEach(function (x) { (F[x[0]] = F[x[0]] || []).push(x[1]); }); Q = ''; QS.set(''); close(); tab(1); }
+
   /* ── 모아보기와 통계 ── */
   function stats() {
+    var big = '<div class="seg sg0"><button data-c="' + (stat === 'trend' ? 'grade' : stat) + '"' + (stat === 'trend' ? '' : ' class="on"') + ' aria-pressed="' + (stat !== 'trend') + '">종류별</button><button data-c="trend"' + (stat === 'trend' ? ' class="on"' : '') + ' aria-pressed="' + (stat === 'trend') + '">경향</button></div>';
+    if (stat === 'trend') { tagOrder(); $('#v2').innerHTML = big + trend(); return; }
     var l = stat === 'same' ? [] : count(stat), n = X.rows.length, mx = Math.max.apply(null, [1].concat(l.map(function (x) { return x[1]; }))), kinds = l.filter(function (x) { return x[0] !== ''; }).length;
-    var h = '<div class="seg">' + CAT.map(function (k) { return '<button data-c="' + k + '"' + (k === stat ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '>' + NAME[k] + '</button>'; }).join('') + '</div>';
+    var h = big + '<div class="seg">' + CAT.map(function (k) { return '<button data-c="' + k + '"' + (k === stat ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '>' + NAME[k] + '</button>'; }).join('') + '</div>';
     if (stat === 'birth') { var dc = count('decade'); h += '<div class="chips" style="margin-bottom:12px">' + dc.map(function (x) { return '<button class="chip" data-k="decade" data-v="' + E(x[0]) + '">' + E(show(x[0])) + '<small>' + x[1] + '</small></button>'; }).join('') + '</div>'; }
     var sg = sameGroups().length; h += '<div class="chips" style="margin-bottom:12px"><button class="chip' + (stat === 'same' ? ' on' : '') + '" data-c="same" aria-pressed="' + (stat === 'same') + '">같은 이름<small>' + sg + '</small></button></div>'; if (stat === 'same') { $('#v2').innerHTML = h + sameHtml(); return; }
     var du = stat === 'nation' ? X.rows.filter(function (r) { return CH.nations(r.nation).length > 1; }).length : 0; if (du) h += '<div class="chips" style="margin-bottom:12px"><button class="chip" data-k="dual" data-v="복수국적">복수국적<small>' + du + '</small></button></div>';
     h += '<p class="sum">전체 ' + n + '명 · ' + NAME[stat] + ' ' + kinds + '가지. 누르면 해당 캐릭터만 모아 봅니다.' + (du ? ' 복수국적은 나라마다 한 명씩 셉니다.' : '') + '</p>';
     $('#v2').innerHTML = h + '<div class="card">' + (l.length ? l.map(function (x) { return '<div class="sr"><button class="go" data-k="' + stat + '" data-v="' + E(x[0]) + '"><b>' + E(show(x[0], stat)) + '</b><em>' + x[1] + '명 · ' + (n ? Math.round(x[1] / n * 100) : 0) + '%</em><u><i style="width:' + x[1] / mx * 100 + '%"></i></u></button>' + (x[0] !== '' && stat !== 'birth' && stat !== 'tag' ? '<button class="ed" data-r="' + E(x[0]) + '" aria-label="' + E(x[0]) + ' 이름 바꾸기">바꾸기</button>' : '<span class="ed' + (stat === 'birth' || stat === 'tag' ? ' w' : '') + '"></span>') + '</div>'; }).join('') : '<div class="empty">아직 보여드릴 내용이 없습니다.</div>') + '</div>';
   }
-  $('#v2').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.c) { stat = b.dataset.c; stats(); } else if (b.dataset.who !== undefined) card(X.rows[+b.dataset.who]); else if (b.dataset.r !== undefined) ren(stat, b.dataset.r); else only(b.dataset.k, b.dataset.v); };
+  $('#v2').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.c) { stat = b.dataset.c; stats(); } else if (b.dataset.tm) { TM = b.dataset.tm; TT = ''; stats(); } else if (b.dataset.tt !== undefined) { TM = 'tag'; TT = b.dataset.tt; stats(); scrollTo(0, 0); } else if (b.dataset.more) { TN[b.dataset.more] = +b.dataset.n; stats(); } else if (b.dataset.go) goto2(JSON.parse(b.dataset.go)); else if (b.dataset.who !== undefined) card(X.rows[+b.dataset.who]); else if (b.dataset.r !== undefined) ren(stat, b.dataset.r); else only(b.dataset.k, b.dataset.v); };
   function orgAll() { return [O.top, O.legion].concat(O.seats); }
   /* 같은 값을 한꺼번에 바꾸기 */
   function ren(k, from) {
