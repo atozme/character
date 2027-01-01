@@ -241,17 +241,19 @@
   var pen = document.createElement('canvas').getContext('2d'), wkey = null, wfor = null;
   function widths() {
     var wide = matchMedia('(min-width: 700px)').matches, cs = getComputedStyle($('#tbl')), f = matchMedia('(min-width: 760px)').matches ? 14.5 : 13.5, k = wide + '|' + f; if (wkey === k && wfor === X.rows) return; wkey = k; wfor = X.rows;
-    var cap = wide ? { note: 60, tag: 28 } : { name: 7.5, note: 24, tag: 18, nation: 12, job: 16 }, fam = cs.fontFamily;
+    var cap = wide ? {} : { name: 7.5, nation: 12, job: 16 }, fam = cs.fontFamily;
     function len(t, b) { pen.font = (b ? '700 ' : '400 ') + f + 'px ' + fam; return pen.measureText(t).width; }
-    cw = vis().map(function (c) { var m = 0, seen = {}; X.rows.forEach(function (r) { var t = cell(r, c.k); if (c.k === 'name' && mark2(r)) { m = Math.max(m, len(t, true) + len(' ' + mark2(r)) * .85 + 4); return; } if (t && !seen[t]) { seen[t] = 1; m = Math.max(m, len(t, c.k === 'name')); } }); if (cap[c.k]) m = Math.min(m, cap[c.k] * f); return Math.ceil(Math.max(m, len(head(c) + ' ↑', true))) + (c.k === 'birth' ? 25 : 20); });
+    cw = vis().map(function (c) { var m = 0, seen = {}; if (c.k === 'tag' || c.k === 'note') m = len('더보기', true); else X.rows.forEach(function (r) { var t = cell(r, c.k); if (c.k === 'name' && mark2(r)) { m = Math.max(m, len(t, true) + len(' ' + mark2(r)) * .85 + 4); return; } if (t && !seen[t]) { seen[t] = 1; m = Math.max(m, len(t, c.k === 'name')); } }); if (cap[c.k]) m = Math.min(m, cap[c.k] * f); return Math.ceil(Math.max(m, len(head(c) + ' ↑', true))) + (c.k === 'birth' ? 25 : 20); });
     cw.no = Math.max(42, Math.ceil(String(Math.max(X.rows.length, 10)).length * f * 0.62 + 17));
   }
   /* 태그는 설정에 적힌 순서대로 보여줌. 설정에 없는 태그는 맨 뒤 */
   var TI = {};
   function tagOrder() { TI = {}; var n = 0; TS.forEach(function (g) { g.t.forEach(function (t) { if (!(t in TI)) TI[t] = n++; }); }); }
   function ord(l) { return (l || []).map(function (t, i) { return [t in TI ? TI[t] : 1e6 + i, t]; }).sort(function (a, b) { return a[0] - b[0]; }).map(function (x) { return x[1]; }); }
+  /* 태그와 설명은 명단에 「더보기」만 두고 눌러서 봄. 비어 있으면 흐리게, 검색에 걸린 것이면 표시 */
+  function peek(r, k) { var t = cell(r, k); return '<span class="mo' + (!t ? ' no' : hl(t) !== E(t) ? ' hit' : '') + '">더보기</span>'; }
   function rowHtml(r, i) {
-    return '<tr data-i="' + i + '" tabindex="0"><td class="c0">' + (i + 1) + '</td>' + vis().map(function (c) { return '<td class="' + ({ name: 'cn', tag: 'ct', birth: 'cb' }[c.k] || '') + '"' + (c.k === 'name' ? ' style="left:' + cw.no + 'px"' : '') + '>' + (c.k === 'name' ? nm(r, true) : hl(cell(r, c.k))) + '</td>'; }).join('') + '</tr>';
+    return '<tr data-i="' + i + '" tabindex="0"><td class="c0">' + (i + 1) + '</td>' + vis().map(function (c) { return '<td class="' + ({ name: 'cn', tag: 'ct', note: 'cm', birth: 'cb' }[c.k] || '') + '"' + (c.k === 'name' ? ' style="left:' + cw.no + 'px"' : '') + '>' + (c.k === 'name' ? nm(r, true) : c.k === 'tag' || c.k === 'note' ? peek(r, c.k) : hl(cell(r, c.k))) + '</td>'; }).join('') + '</tr>';
   }
   function list(stay) {
     tagOrder(); var oldShown = shown, oldTop = $('#tbl').scrollTop;
@@ -293,7 +295,7 @@
   var DICE = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><g fill="currentColor" stroke="none"><circle cx="8.3" cy="8.3" r="1.55"/><circle cx="15.7" cy="8.3" r="1.55"/><circle cx="12" cy="12" r="1.55"/><circle cx="8.3" cy="15.7" r="1.55"/><circle cx="15.7" cy="15.7" r="1.55"/></g></svg>';
   $('#dz').innerHTML = DICE; $('#dz').onclick = dice;
   $('#act').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.bk) return goBack(); if (b.dataset.all) F = {}; else F[b.dataset.k] = F[b.dataset.k].filter(function (v) { return v !== b.dataset.v; }); list(); };
-  $('#tbl').onclick = function (e) { var b = e.target.closest('[data-s]'); if (b) return sortBy(b.dataset.s); b = e.target.closest('tr[data-i]'); if (!b) return; var o = view[+b.dataset.i]; if (e.target.closest('td.ct') && (o.tag || []).length) return tagBox(o); card(o, view.slice()); };
+  $('#tbl').onclick = function (e) { var b = e.target.closest('[data-s]'); if (b) return sortBy(b.dataset.s); b = e.target.closest('tr[data-i]'); if (!b) return; var o = view[+b.dataset.i]; if (e.target.closest('td.ct')) return tagBox(o); if (e.target.closest('td.cm')) return noteBox(o); card(o, view.slice()); };
   $('#tbl').onkeydown = function (e) { if (e.key === 'Enter' && e.target.dataset.i) card(view[+e.target.dataset.i], view.slice()); };
   /* 돌아가기: 태그 등을 눌러 다른 목록으로 가기 전의 검색, 조건, 정렬, 위치를 기억 */
   var trail = [];
@@ -308,27 +310,19 @@
   var onClose = null;
   function sheet(h, name, guard) { pend = null; $('#toast').hidden = true; $('#layer').innerHTML = '<div class="dim"><div class="sheet" role="dialog" aria-modal="true" aria-label="' + E(name) + '">' + h + '</div></div>'; onClose = guard || null; document.body.style.overflow = 'hidden'; $('.dim').onclick = function (e) { if (e.target === this) close(true); }; return $('.sheet'); }
   function close(ask) { if (!$('#layer').innerHTML) return; if (ask && busy) return; if (!flush2()) return; if (ask && onClose && !onClose()) return; $('#layer').innerHTML = ''; onClose = null; document.body.style.overflow = ''; }
-  document.addEventListener('keydown', function (e) { if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !$('#layer3').shut && !$('#layer2').innerHTML && !typing()) { var c = $('#layer .sheet'); if (c && c.step) { e.preventDefault(); return c.step(e.key === 'ArrowLeft' ? -1 : 1); } } if (e.key !== 'Escape') return; if ($('#layer3').shut) return $('#layer3').shut(); if ($('#layer2').innerHTML) $('#layer2').innerHTML = ''; else close(true); });
+  document.addEventListener('keydown', function (e) { if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !$('#layer3').shut && !$('#layer2').innerHTML && !typing()) { var c = $('#layer .sheet'); if (c && c.step) { e.preventDefault(); return c.step(e.key === 'ArrowLeft' ? -1 : 1); } } if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.altKey && !e.ctrlKey && !e.metaKey && !$('#layer3').shut && !$('#layer2').innerHTML && !typing()) { var c2 = $('#layer .sheet'); if (c2 && c2.vert) { e.preventDefault(); return c2.vert(e.key === 'ArrowUp' ? -1 : 1); } } if (e.key !== 'Escape') return; if ($('#layer3').shut) return $('#layer3').shut(); if ($('#layer2').innerHTML) $('#layer2').innerHTML = ''; else close(true); });
 
   /* 화면이 새로 읽혀도 같은 사람을 찾아감 */
   function same2(o) { return X.rows.filter(function (r) { return r === o; })[0] || X.rows.filter(function (r) { return r.r === o.r && r.name === o.name; })[0] || X.rows.filter(function (r) { return CH.eq(X.cols, r, o); })[0]; }
   /* 설명을 쓰던 중이면 다른 곳으로 가기 전에 저장. 저장하지 못하면 false */
   var pend = null;
   function flush2() { if (!pend) return true; return pend(); }
-  function head(c) { return c.k === 'note' && c.h === '비고' ? '설명' : c.h; }
-  function card(r, L, o2) {
-    o2 = o2 || {}; var at0 = L ? L.indexOf(r) : -1, step = null, ec = ''; if (at0 < 0 || L.length < 2) L = null; if (L) step = function (d) { var wr = !!pend || Date.now() - left < 900; if (!flush2()) return; for (var i = at0 + d; i >= 0 && i < L.length; i += d) { var o = same2(L[i]); if (o) { L[i] = o; return card(o, L, { write: wr }); } } };
-    tagOrder(); replan(); var sw = where(r), L4 = tabNow === 4, ak = aka(r), mk = mark2(r), top = o2.dice ? '<div class="nv"><button id="dc" class="dc" aria-label="다른 사람 뽑기">' + DICE + '</button></div>' : L ? '<div class="nv"><button id="pv" aria-label="앞사람"' + (at0 ? '' : ' disabled') + '>‹</button><span>' + (at0 + 1) + '/' + L.length + '</span><button id="nx" aria-label="뒷사람"' + (at0 < L.length - 1 ? '' : ' disabled') + '>›</button></div>' : '';
-    var s = sheet('<div class="hd"><h2>' + E(ak.n) + (mk ? ' <span class="id">' + E(mk) + '</span>' : '') + '</h2>' + top + '</div>' + (ak.a.length ? '<p class="ak">이명 ' + E(ak.a.join(', ')) + '</p>' : '') + (sw ? '<p class="st">' + E(sw) + '</p>' : '') + '<div class="duo"><div id="ph"></div><dl>' + vis().filter(function (c) { return c.k !== 'name' && c.k !== 'note' && c.k !== 'tag'; }).map(function (c) {
-      var v = r[c.k];
-      return '<dt>' + E(c.h) + '</dt><dd' + (v && v.length ? '>' + E(show(v, c.k)) : ' class="no">' + (c.k === 'grade' ? NONE : '비어 있음')) + '</dd>';
-    }).join('') + '</dl></div>' + (X.cols.some(function (c) { return c.k === 'tag'; }) ? '<div class="tgs"><div class="l">태그</div>' + ((r.tag || []).length ? '<div class="chips sm">' + ord(r.tag).map(function (t) { return '<button class="chip" data-t="' + E(t) + '">#' + E(t) + '</button>'; }).join('') + '</div>' : '<span class="no">비어 있음</span>') + '</div>' : '') + '<div class="ds"><div class="l"><span>설명</span><button id="nd" hidden>완료</button></div><div id="nb"></div></div><div class="foot"><p class="err"></p><button class="main" id="ed">수정</button><div class="act3"><button class="plain" id="sm">' + (sw ? '자리 옮기기' : '군단에 배치') + '</button><button class="plain" id="cp">정보 복사</button>' + (L4 ? '<button class="plain" id="so2"' + (sw ? '' : ' disabled') + '>군단에서 빼기</button>' : '<button class="plain red" id="rm">삭제</button>') + '</div><button class="plain" id="cl">닫기</button></div>', r.name);
-    s.onclick = function (e) { var t = e.target.closest('[data-t]'); if (t && flush2()) only('tag', t.dataset.t); }; album(r, L, at0); if (L || o2.dice) { s.classList.add('nav'); swipe(s, L ? step : function () { if (flush2()) o2.dice(); }); } if (step) { s.step = step; $('#pv').onclick = function () { step(-1); }; $('#nx').onclick = function () { step(1); }; } if (o2.dice) $('#dc').onclick = function () { if (flush2()) o2.dice(); };
-    function now() { r = same2(r) || r; return r; }
-    function view2() { s.classList.remove('wr'); $('#nd').hidden = true; $('#nb').innerHTML = '<button id="nt2"' + (r.note ? '' : ' class="no"') + '>' + (r.note ? E(r.note) : '눌러서 설명 적기') + '</button>'; $('#nt2').onclick = write; }
+  /* 설명 보기와 바로 고치기 (상세정보와 명단의 설명 창이 함께 씀). now: 지금 사람 */
+  function noter(s, now) {
+    function view2() { var r = now(); s.classList.remove('wr'); $('#nd').hidden = true; $('#nb').innerHTML = '<button id="nt2"' + (r.note ? '' : ' class="no"') + '>' + (r.note ? E(r.note) : '눌러서 설명 적기') + '</button>'; $('#nt2').onclick = write; }
     /* 설명 바로 고치기: 완료, 닫기, ‹ ›, 다른 단추 어느 쪽으로 가도 저장됨 */
     function write() {
-      if (!D.connected()) { s.querySelector('.err').textContent = say(new Error('LOGIN_REQUIRED')); return; } now(); s.classList.add('wr'); $('#nd').hidden = false; $('#nb').innerHTML = '<textarea class="in" id="na2" aria-label="설명" placeholder="이 사람이 누구인지 적어 두세요"></textarea>'; var a = $('#na2'), was = r.note || ''; a.value = was; function fit() { a.style.height = 'auto'; a.style.height = Math.max(110, a.scrollHeight + 2) + 'px'; } fit(); a.oninput = fit; a.focus({ preventScroll: true }); a.setSelectionRange(a.value.length, a.value.length); setTimeout(function () { if (a.isConnected) a.scrollIntoView({ block: 'nearest' }); }, 60);
+      if (!D.connected()) { s.querySelector('.err').textContent = say(new Error('LOGIN_REQUIRED')); return; } var r = now(); s.classList.add('wr'); $('#nd').hidden = false; $('#nb').innerHTML = '<textarea class="in" id="na2" aria-label="설명" placeholder="이 사람이 누구인지 적어 두세요"></textarea>'; var a = $('#na2'), was = r.note || ''; a.value = was; function fit() { a.style.height = 'auto'; a.style.height = Math.max(110, a.scrollHeight + 2) + 'px'; } fit(); a.oninput = fit; a.focus({ preventScroll: true }); a.setSelectionRange(a.value.length, a.value.length); setTimeout(function () { if (a.isConnected) a.scrollIntoView({ block: 'nearest' }); }, 60);
       pend = function () {
         var v = a.value.trim(), o = now(); if (v === (was || '').trim()) { pend = null; return true; }
         try { act({ n: o.name, ens: ['note'], ops: [{ t: 'edit', o: o, p: { note: v } }] }); } catch (e) { s.querySelector('.err').textContent = say(e); if (e.message === 'LOGIN_REQUIRED') bans(); return false; }
@@ -336,6 +330,25 @@
       };
       a.onblur = function () { setTimeout(function () { if (a.isConnected && pend && document.activeElement !== a && !document.hidden) { if (flush2()) { view2(); left = Date.now(); } } }, 160); };
     }
+    return { view: view2, write: write };
+  }
+  function head(c) { return c.k === 'note' && c.h === '비고' ? '설명' : c.h; }
+  function card(r, L, o2) {
+    o2 = o2 || {}; var at0 = L ? L.indexOf(r) : -1, step = null, ec = ''; if (at0 < 0 || L.length < 2) L = null; if (L) step = function (d) { var wr = !!pend || Date.now() - left < 900; if (!flush2()) return; for (var i = at0 + d; i >= 0 && i < L.length; i += d) { var o = same2(L[i]); if (o) { L[i] = o; return card(o, L, { write: wr }); } } };
+    tagOrder(); replan(); var vert = null, L0 = L, sw = where(r), L4 = tabNow === 4, ak = aka(r), mk = mark2(r), top = o2.dice ? '<div class="nv"><button id="dc" class="dc" aria-label="다른 사람 뽑기">' + DICE + '</button></div>' : L ? '<div class="nv"><button id="pv" aria-label="앞사람"' + (at0 ? '' : ' disabled') + '>‹</button><span>' + (at0 + 1) + '/' + L.length + '</span><button id="nx" aria-label="뒷사람"' + (at0 < L.length - 1 ? '' : ' disabled') + '>›</button></div>' : '';
+    var s = sheet('<div class="hd"><h2>' + E(ak.n) + (mk ? ' <span class="id">' + E(mk) + '</span>' : '') + '</h2>' + top + '</div>' + (ak.a.length ? '<p class="ak">이명 ' + E(ak.a.join(', ')) + '</p>' : '') + (sw ? '<p class="st">' + E(sw) + '</p>' : '') + '<div class="duo"><div id="ph"></div><dl>' + vis().filter(function (c) { return c.k !== 'name' && c.k !== 'note' && c.k !== 'tag'; }).map(function (c) {
+      var v = r[c.k];
+      return '<dt>' + E(c.h) + '</dt><dd' + (v && v.length ? '>' + E(show(v, c.k)) : ' class="no">' + (c.k === 'grade' ? NONE : '비어 있음')) + '</dd>';
+    }).join('') + '</dl></div>' + (X.cols.some(function (c) { return c.k === 'tag'; }) ? '<div class="tgs"><div class="l">태그</div>' + ((r.tag || []).length ? '<div class="chips sm">' + ord(r.tag).map(function (t) { return '<button class="chip" data-t="' + E(t) + '">#' + E(t) + '</button>'; }).join('') + '</div>' : '<span class="no">비어 있음</span>') + '</div>' : '') + '<div class="ds"><div class="l"><span>설명</span><button id="nd" hidden>완료</button></div><div id="nb"></div></div><div class="foot"><p class="err"></p><button class="main" id="ed">수정</button><div class="act3"><button class="plain" id="sm">' + (sw ? '자리 옮기기' : '군단에 배치') + '</button><button class="plain" id="cp">정보 복사</button>' + (L4 ? '<button class="plain" id="so2"' + (sw ? '' : ' disabled') + '>군단에서 빼기</button>' : '<button class="plain red" id="rm">삭제</button>') + '</div><button class="plain" id="cl">닫기</button><button id="vd" hidden></button></div>', r.name);
+    s.onclick = function (e) { var t = e.target.closest('[data-t]'); if (t && flush2()) only('tag', t.dataset.t); }; album(r, L, at0); if (L || o2.dice) { s.classList.add('nav'); swipe(s, L ? step : function () { if (flush2()) o2.dice(); }); } if (step) { s.step = step; $('#pv').onclick = function () { step(-1); }; $('#nx').onclick = function () { step(1); }; } if (o2.dice) $('#dc').onclick = function () { if (flush2()) o2.dice(); };
+    function now() { r = same2(r) || r; return r; }
+    /* 군단에서 연 상세정보: 위아래로 다음 조·앞 조의 같은 자리. 빈자리는 건너뜀 */
+    if (L4 && L0) {
+      vert = { to: function (d) { var z = seatOf(now()); if (!z || z.why) return null; for (var t = z.t + d; t >= 1 && t <= NT; t += d) { var l = at(z.g, t, z.p); if (l.length) return { r: l[0], n: t + '조 ' + rank(z.g, t, z.p), m: l[0].name }; } return null; },
+        go: function (d) { if (!flush2()) return; replan(); var x = vert.to(d); if (!x) { toast(d > 0 ? '아래 조에는 이 자리에 사람이 없습니다' : '위 조에는 이 자리에 사람이 없습니다'); return; } var i = L0.findIndex(function (q) { return q.r === x.r.r && q.name === x.r.name; }); if (i >= 0) L0[i] = x.r; else L0 = [x.r].concat(L0); card(x.r, L0); var n = $('#layer .sheet'); if (n !== s) n.classList.add(d > 0 ? 'inu' : 'ind'); } };
+      s.vert = vert.go; updown(s, vert); var nxt = vert.to(1); if (nxt) { $('#vd').hidden = false; $('#vd').innerHTML = '<span>' + (coarse.matches ? '맨 아래에서 위로 밀기' : '↓ 키') + '</span> ' + E(nxt.n) + ' <b>' + E(nxt.m) + '</b>'; $('#vd').onclick = function () { vert.go(1); }; }
+    }
+    var N = noter(s, now), view2 = N.view, write = N.write;
     view2(); $('#nd').onclick = function (e) { e.stopPropagation(); if (flush2()) view2(); }; if (o2.write) { write(); } if (said) { toast(said.m, said.f); said = null; }
     function go(fn) { return function () { if (busy || !flush2()) return; said = null; now(); fn(); }; }
     $('#cl').onclick = function () { close(true); }; $('#ed').onclick = go(function () { form(r); });
@@ -354,6 +367,27 @@
       if (e.cancelable) e.preventDefault(); a.m = x; s.style.transition = 'none'; s.style.transform = 'translateX(' + x * .55 + 'px)';
     }, { passive: false });
     function end(e) { var b = a; a = null; if (!b || !b.d) return; var m = b.m || 0, fast = Math.abs(m) > 28 && Math.abs(m) / Math.max(1, e.timeStamp - b.at) > .28; if (e.type === 'touchend' && (Math.abs(m) > 70 || fast)) go(m < 0 ? 1 : -1); var n = $('#layer .sheet'); if (n && n !== s) n.classList.add(m < 0 ? 'inr' : 'inl'); else back(); }
+    s.addEventListener('touchend', end); s.addEventListener('touchcancel', end);
+  }
+  /* 더 내릴 것이 없을 때 한 번 더 위로 밀면 다음 조, 맨 위에서 아래로 당기면 앞 조.
+     맨 끝에 닿은 채로 새로 민 것만 받으므로, 읽으며 내리다가 저절로 넘어가지 않음 */
+  function updown(s, v) {
+    var a = null, tip = null, GOAL = 74;
+    function done() { s.style.transition = 'transform .16s'; s.style.transform = ''; if (tip) tip.remove(); tip = null; }
+    s.addEventListener('touchstart', function (e) {
+      if (a && a.d) done(); a = null; if (e.touches.length > 1 || s.classList.contains('wr') || e.target.closest('input, textarea')) return; var t = e.touches[0];
+      a = { x: t.clientX, y: t.clientY, up: s.scrollTop + s.clientHeight >= s.scrollHeight - 2, dn: s.scrollTop <= 0, d: 0 };
+    }, { passive: true });
+    s.addEventListener('touchmove', function (e) {
+      if (!a) return; if (e.touches.length > 1) { if (a.d) done(); a = null; return; } var t = e.touches[0], x = t.clientX - a.x, y = t.clientY - a.y;
+      if (!a.d) {
+        if (Math.abs(x) < 4 && Math.abs(y) < 4) return; if (Math.abs(y) < Math.abs(x) * 1.2 || !(y < 0 ? a.up : a.dn)) { a = null; return; }
+        if (!e.cancelable) { a = null; return; } a.d = y < 0 ? 1 : -1; a.t = v.to(a.d); tip = document.createElement('div'); tip.className = 'vt ' + (a.d > 0 ? 'lo' : 'hi'); document.body.appendChild(tip);
+      }
+      if (e.cancelable) e.preventDefault(); var m = Math.max(0, -y * a.d); a.m = m; s.style.transition = 'none'; s.style.transform = 'translateY(' + (-a.d * m * (a.t ? .45 : .15)) + 'px)';
+      tip.innerHTML = a.t ? (a.d > 0 ? '↓ ' : '↑ ') + E(a.t.n) + ' <b>' + E(a.t.m) + '</b>' : (a.d > 0 ? '마지막 조입니다' : '첫 조입니다'); tip.classList.toggle('on', !!a.t && m > GOAL); tip.style.opacity = Math.min(1, m / 40);
+    }, { passive: false });
+    function end(e) { var b = a; a = null; if (!b || !b.d) return; done(); if (e.type === 'touchend' && b.t && b.m > GOAL) v.go(b.d); }
     s.addEventListener('touchend', end); s.addEventListener('touchcancel', end);
   }
   var said = null, left = 0;
@@ -583,9 +617,17 @@
       var b = e.target.closest('button'); if (!b) return; var t = b.dataset; if (t.t !== undefined) return only('tag', t.t); if (t.a !== undefined) return add(t.a);
       if (t.x !== undefined) { var o = r.tag.slice(); if (put2(o.filter(function (x) { return x !== t.x; }))) toast('#' + t.x + ' 뺐습니다', function () { if ($('#layer .sheet') !== s) { var q = same2(r); if (q) try { act({ n: q.name, ops: [{ t: 'edit', o: q, p: { tag: o } }] }); } catch (y) { toast(say(y)); } } else put2(o); }); }
     };
-    $('#xc').onclick = function (e) { e.stopPropagation(); var q = same2(r); if (!q) return; var L = view.slice(), i = L.findIndex(function (x) { return x.r === q.r && x.name === q.name; }); if (i >= 0) L[i] = q; card(q, i >= 0 ? L : null); }; $('#cl').onclick = function () { close(); };
+    $('#xc').onclick = function (e) { e.stopPropagation(); toCard(r); }; $('#cl').onclick = function () { close(); };
     $('#xb').onclick = function (e) { e.stopPropagation(); document.activeElement.blur(); var l = (r.tag || []).slice(), was = l.join('#'); browse({ title: '태그 고르기', desc: '눌러서 넣고, 다시 누르면 빠집니다.', sel: function () { return l; }, toggle: function (t) { l = flip(l, t); }, num: function (t) { return users([t]).length; }, foot: function () { return l.length ? l.length + '개 고름 · 완료' : '완료'; }, done: function () { if (l.join('#') !== was) put2(l); } }); };
   }
+
+  /* ── 설명만 보는 작은 창: 글을 누르면 바로 고치기 ── */
+  function noteBox(r) {
+    var s = sheet('<div class="hd"><h2>' + nm(r) + ' 설명</h2></div><div class="ds nx"><div class="l"><span></span><button id="nd" hidden>완료</button></div><div id="nb"></div></div><div class="foot"><p class="err"></p><div class="act2"><button class="plain" id="xc">상세정보</button><button class="plain" id="cl">닫기</button></div></div>', '설명');
+    var N = noter(s, function () { r = same2(r) || r; return r; }); N.view(); $('#nd').onclick = function () { if (flush2()) N.view(); };
+    $('#xc').onclick = function () { if (flush2()) toCard(r); }; $('#cl').onclick = function () { close(true); };
+  }
+  function toCard(r) { var q = same2(r); if (!q) return; var L = view.slice(), i = L.findIndex(function (x) { return x.r === q.r && x.name === q.name; }); if (i >= 0) L[i] = q; card(q, i >= 0 ? L : null); }
 
   /* ── 태그 둘러보기: 미리 지정한 묶음 + 그 밖에 쓰고 있는 태그 ── */
   function tagGroups() {

@@ -150,6 +150,12 @@ body.dragging .gt .mv { opacity: .35; } .gt button.over { box-shadow: inset 0 0 
   body { padding-left: 24px; padding-right: 24px; } .dim { align-items: center; } .sheet { border-radius: 20px; }
   table { font-size: 14.5px; } th button, th span { font-size: 13.5px; }
 }
+/* 명단의 더보기, 군단 상세정보 위아래 */
+td.ct, td.cm { padding: 0; text-align: center; cursor: pointer; } .mo { display: block; padding: 8px 4px; color: var(--accent); } .mo.no { color: var(--faint); opacity: .55; } .mo.hit { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.ds.nx { margin-top: 0; } .ds.nx .l:has(#nd[hidden]) { display: none; } .ds.nx #nt2 { max-height: 55vh; overflow: auto; }
+#vd { display: block; width: 100%; min-height: 40px; font-size: 13.5px; color: var(--sub); } #vd[hidden] { display: none; } #vd b { color: var(--accent); } #vd span { color: var(--faint); margin-right: 4px; }
+.vt { position: fixed; left: 50%; transform: translateX(-50%); z-index: 90; background: var(--text); color: var(--card); padding: 11px 18px; border-radius: 22px; font-size: 15px; white-space: nowrap; pointer-events: none; } .vt.lo { bottom: calc(var(--sb) + 18px); } .vt.hi { top: calc(var(--st) + 14px); } .vt.on { background: var(--accent); color: var(--on); }
+.inu { animation: inu .18s ease-out; } .ind { animation: ind .18s ease-out; } @keyframes inu { from { transform: translateY(60px); opacity: .4; } } @keyframes ind { from { transform: translateY(-60px); opacity: .4; } }
 </style>
 </head>
 <body>
